@@ -17,7 +17,6 @@ package e2e
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -218,7 +217,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			sd, deleteFn := createAndWaitCluster(ctx, kc, clusterName)
 			clusterDeleteFunc = deleteFn
 
-			waitForServiceDeployments(ctx, kc, sd, sd.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, crclient.ObjectKeyFromObject(sd), sd.Spec.ServiceSpec.Services)
 
 			serviceSet := &kcmv1.ServiceSet{
 				Name:      sd.Name,
@@ -283,8 +282,8 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 
 			multiclusterservice.ValidateMultiClusterService(ctx, kc, multiClusterServiceName, 1)
 
-			waitForServiceDeployments(ctx, kc, sd, mcs.Spec.ServiceSpec.Services)
 			serviceSetObjectKey := serviceset.ObjectKey(kubeutil.DefaultSystemNamespace, sd, mcs)
+			waitForServiceDeployments(ctx, kc, serviceSetObjectKey, mcs.Spec.ServiceSpec.Services)
 			validateClusterProfile(ctx, serviceSetObjectKey, mcs.Spec.ServiceSpec, kc)
 
 			Eventually(func() error {
@@ -311,7 +310,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			clusterName = clusterdeployment.GenerateUniqueClusterName(fmt.Sprintf("docker-%d", i))
 
 			sd, deleteFn := createAndWaitCluster(ctx, kc, clusterName)
-			waitForServiceDeployments(ctx, kc, sd, sd.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, crclient.ObjectKeyFromObject(sd), sd.Spec.ServiceSpec.Services)
 			clusterDeleteFunc = deleteFn
 
 			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
@@ -338,7 +337,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 				return nil
 			}).WithTimeout(1 * time.Minute).WithPolling(10 * time.Second).Should(Succeed())
 
-			waitForServiceDeployments(ctx, kc, sd, mcs.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, serviceSetObjectKey, mcs.Spec.ServiceSpec.Services)
 			validateClusterProfile(ctx, serviceSetObjectKey, mcs.Spec.ServiceSpec, kc)
 
 			multiclusterservice.DeleteMultiClusterService(ctx, kc.CrClient, mcs)
@@ -478,20 +477,20 @@ func updateClusterDeploymentLabel(ctx context.Context, cl crclient.Client, cd *k
 }
 
 // waitForServiceDeployments waits until the given services are in deployed state
+// waitForServiceDeployments waits until every expected service is Deployed in the
+// ServiceSet identified by key. The key matters: a ClusterDeployment's own services
+// live in a ServiceSet named after it, the ones a MultiClusterService contributes
+// live in a separate ServiceSet, and asking the wrong one finds no service at all.
 func waitForServiceDeployments(
 	ctx context.Context,
 	kc *kubeclient.KubeClient,
-	sd *kcmv1.ClusterDeployment,
+	key crclient.ObjectKey,
 	services []kcmv1.Service,
 ) {
-	serviceSet := &kcmv1.ServiceSet{
-		Name:      sd.Name,
-		Namespace: sd.Namespace,
-	}
-
 	Eventually(func() error {
-		if err := kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(serviceSet), serviceSet); err != nil {
-			return fmt.Errorf("could not get ServiceSet: %w", err)
+		serviceSet := &kcmv1.ServiceSet{}
+		if err := kc.CrClient.Get(ctx, key, serviceSet); err != nil {
+			return fmt.Errorf("could not get ServiceSet %s: %w", key, err)
 		}
 
 		stateMap := make(map[string]kcmv1.ServiceState, len(serviceSet.Status.Services))
@@ -499,10 +498,14 @@ func waitForServiceDeployments(
 			stateMap[ss.Name] = ss
 		}
 
-		for i, service := range slices.Backward(services) {
+		for _, service := range services {
+			// A service absent from the status is not yet tracked, which is a
+			// state to wait out, not to pass over: skipping it silently lets a
+			// ServiceSet that never learns about the service report success.
 			serviceState, ok := stateMap[service.Name]
 			if !ok {
-				continue
+				logs.Printf("Service %s is not tracked in ServiceSet %s yet", service.Name, key)
+				return fmt.Errorf("service %s is not tracked in ServiceSet %s yet", service.Name, key)
 			}
 
 			if serviceState.State != kcmv1.ServiceStateDeployed {
@@ -511,7 +514,6 @@ func waitForServiceDeployments(
 			}
 
 			logs.Printf("Service %s is deployed", service.Name)
-			services = append(services[:i], services[i+1:]...)
 		}
 
 		return nil
