@@ -38,7 +38,9 @@ jobs:
     concurrency:
       group: e2e-gate-${{ github.head_ref || github.run_id }}
       cancel-in-progress: true
-    if: ${{ github.event_name == 'schedule' || contains( github.event.pull_request.labels.*.name, 'test e2e') }}
+    # the schedule is bound to this repository: a fork with Actions enabled would
+    # otherwise burn its own minutes on the full docker suite every night.
+    if: ${{ (github.event_name == 'schedule' && github.repository == 'k0rdent/kcm') || contains( github.event.pull_request.labels.*.name, 'test e2e') }}
     # single approval gate; per-provider envs carry secrets only, no reviewers.
     # A scheduled run has no fork code and asks for no secrets, so it skips it.
     environment: ${{ github.event_name != 'schedule' && 'e2e-gate' || null }}
