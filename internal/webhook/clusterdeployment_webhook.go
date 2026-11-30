@@ -67,6 +67,11 @@ func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, cluster
 		return nil, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, err)
 	}
 
+	// No API calls: run before the checks below so an invalid syncMode fails fast.
+	if err := validationutil.ClusterDeployDriftDetection(clusterDeployment); err != nil {
+		return admission.Warnings{"Failed to validate syncMode for provided ClusterDeployment"}, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, err)
+	}
+
 	if err := validationutil.ClusterTemplateProviders(ctx, v.Client, template, clusterDeployment); err != nil {
 		return admission.Warnings{"Failed to validate required providers"}, fmt.Errorf("failed to validate required providers: %w", err)
 	}
@@ -123,6 +128,28 @@ func (v *ClusterDeploymentValidator) ValidateUpdate(ctx context.Context, oldClus
 				return admission.Warnings{"Failed to validate reload for provided ClusterDeployment"}, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, newErr)
 			}
 			warnings = append(warnings, "reload is not supported and will be ignored for the updated ClusterDeployment")
+		}
+	}
+
+	// Reject only a syncMode that is newly introduced by this update, and skip the check
+	// entirely once the object is being deleted:
+	//   - An object that already had the unsupported syncMode before this webhook existed
+	//     must stay editable, otherwise every future update to it - including the
+	//     controller's own writes - would be rejected. Instead, warn on every such update.
+	//   - Deletion must not be blocked either, since the controller updates the object
+	//     (e.g. to remove its finalizer) as part of tearing it down.
+	//
+	// "Already had" is checked specifically for the drift-detection error, not merely any
+	// error: the old spec may fail validation for an unrelated reason (e.g. malformed
+	// provider config) without having requested drift detection, in which case the new,
+	// newly-introduced drift-detection request must still be rejected.
+	if newClusterDeployment.DeletionTimestamp.IsZero() {
+		if newErr := validationutil.ClusterDeployDriftDetection(newClusterDeployment); newErr != nil {
+			oldErr := validationutil.ClusterDeployDriftDetection(oldClusterDeployment)
+			if !validationutil.IsDriftDetectionNotSupported(oldErr) {
+				return admission.Warnings{"Failed to validate syncMode for provided ClusterDeployment"}, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, newErr)
+			}
+			warnings = append(warnings, "syncMode ContinuousWithDriftDetection is unsupported; switch to Continuous")
 		}
 	}
 

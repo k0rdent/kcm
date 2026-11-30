@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 
+	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,7 +35,17 @@ var (
 	errServicesHaveValidTemplates = errors.New("some services have invalid templates")
 	errServicesDependency         = errors.New("some services have invalid dependencies")
 	errReloadNotSupported         = errors.New("reload is not supported")
+	errDriftDetectionNotSupported = errors.New("SyncModeContinuousWithDriftDetection is not supported")
 )
+
+// IsDriftDetectionNotSupported reports whether err is, or wraps, the error returned by
+// [serviceSpecDriftDetection] (and its [ClusterDeployDriftDetection] /
+// [MultiClusterServiceDriftDetection] wrappers) when a spec requests the unsupported
+// ContinuousWithDriftDetection sync mode. It returns false for any other error, including
+// one returned by the same validation for an unrelated reason (e.g. malformed provider config).
+func IsDriftDetectionNotSupported(err error) bool {
+	return errors.Is(err, errDriftDetectionNotSupported)
+}
 
 // serviceSpecReload validates that the given [github.com/K0rdent/kcm/api/v1beta1.ServiceSpec]
 // does not request the unsupported reload (rolling restart on mounted ConfigMap/Secret change)
@@ -79,6 +90,42 @@ func serviceSpecReload(spec kcmv1.ServiceSpec) error {
 			return errReloadNotSupported
 		}
 		break
+	}
+
+	return nil
+}
+
+// serviceSpecDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta1.ServiceSpec]
+// does not request the unsupported ContinuousWithDriftDetection sync mode, whether set via the
+// deprecated top-level syncMode field or via the provider-specific raw config.
+//
+// The raw config is only interpreted as Sveltos's syncMode when the spec targets the default
+// (Sveltos) state-management provider: a non-default provider's config is opaque to this
+// package and may not even be a JSON object, let alone use "syncMode" with Sveltos's meaning.
+func serviceSpecDriftDetection(spec kcmv1.ServiceSpec) error {
+	if spec.SyncMode == string(addoncontrollerv1beta1.SyncModeContinuousWithDriftDetection) { //nolint:staticcheck // SA1019: still need to catch the deprecated field until it's removed
+		return errDriftDetectionNotSupported
+	}
+
+	if spec.Provider.Config == nil {
+		return nil
+	}
+
+	if spec.Provider.Name != "" && spec.Provider.Name != kubeutil.DefaultStateManagementProvider {
+		return nil
+	}
+
+	type providerConfig struct {
+		SyncMode string `json:"syncMode,omitempty"`
+	}
+
+	params := new(providerConfig)
+	if err := json.Unmarshal(spec.Provider.Config.Raw, params); err != nil {
+		return fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
+	}
+
+	if params.SyncMode == string(addoncontrollerv1beta1.SyncModeContinuousWithDriftDetection) {
+		return errDriftDetectionNotSupported
 	}
 
 	return nil

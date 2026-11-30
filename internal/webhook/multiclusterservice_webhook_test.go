@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admission/v1"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -38,7 +39,7 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 		warnings admission.Warnings
 	}{
 		{
-			name: "should succeed if reload is not set",
+			name: "should succeed if reload and syncMode are not set",
 			mcs:  multiclusterservice.NewMultiClusterService(),
 		},
 		{
@@ -50,6 +51,14 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
 			),
 			warnings: admission.Warnings{"reload is not supported and will be ignored for the created MultiClusterService"},
+		},
+		{
+			name: "should fail if serviceSpec.syncMode is ContinuousWithDriftDetection",
+			mcs: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+			),
+			warnings: admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"},
+			err:      "SyncModeContinuousWithDriftDetection is not supported",
 		},
 	}
 
@@ -71,7 +80,8 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 }
 
 func TestMultiClusterServiceValidateUpdate(t *testing.T) {
-	reloadSpec := kcmv1.ServiceSpec{Reload: true} //nolint:staticcheck
+	reloadSpec := kcmv1.ServiceSpec{Reload: true}                            //nolint:staticcheck
+	driftSpec := kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"} //nolint:staticcheck
 
 	tests := []struct {
 		name     string
@@ -81,7 +91,7 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 		warnings admission.Warnings
 	}{
 		{
-			name:   "should succeed if reload stays unset",
+			name:   "should succeed if reload and syncMode stay unset",
 			oldMCS: multiclusterservice.NewMultiClusterService(),
 			newMCS: multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceTemplate("tmpl")),
 		},
@@ -110,6 +120,44 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 			warnings: admission.Warnings{"reload is not supported and will be ignored for the updated MultiClusterService"},
 		},
 		{
+			name:     "should fail if syncMode is newly introduced",
+			oldMCS:   multiclusterservice.NewMultiClusterService(),
+			newMCS:   multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceSpec(driftSpec)),
+			warnings: admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"},
+			err:      "SyncModeContinuousWithDriftDetection is not supported",
+		},
+		{
+			// A MultiClusterService created before this validation shipped must stay
+			// editable: an update unrelated to syncMode must not be rejected just
+			// because the (pre-existing) syncMode is unsupported.
+			name: "should not fail when syncMode was already ContinuousWithDriftDetection and the update only adds a label",
+			oldMCS: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(driftSpec),
+			),
+			newMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(driftSpec),
+				)
+				mcs.Labels = map[string]string{"foo": "bar"}
+				return mcs
+			}(),
+			warnings: admission.Warnings{"syncMode ContinuousWithDriftDetection is unsupported; switch to Continuous"},
+		},
+		{
+			// The old spec fails validation, but for an unrelated reason (malformed
+			// provider config, not a request for drift detection): the newly-introduced
+			// drift-detection syncMode must still be rejected.
+			name: "should fail if syncMode is updated to ContinuousWithDriftDetection even though the old provider config was already invalid",
+			oldMCS: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`[]`)}},
+				}),
+			),
+			newMCS:   multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceSpec(driftSpec)),
+			warnings: admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"},
+			err:      "SyncModeContinuousWithDriftDetection is not supported",
+		},
+		{
 			// The controller itself updates the object as part of tearing it down
 			// (e.g. to remove its finalizer); that update must not be rejected
 			// because of reload set before this validation shipped.
@@ -126,6 +174,29 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 			newMCS: func() *kcmv1.MultiClusterService {
 				mcs := multiclusterservice.NewMultiClusterService(
 					multiclusterservice.WithServiceSpec(reloadSpec),
+				)
+				now := metav1.Now()
+				mcs.DeletionTimestamp = &now
+				return mcs
+			}(),
+		},
+		{
+			// The controller itself updates the object as part of tearing it down
+			// (e.g. to remove its finalizer); that update must not be rejected
+			// because of a syncMode set before this validation shipped.
+			name: "should not fail when syncMode is ContinuousWithDriftDetection and the object is being deleted",
+			oldMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(driftSpec),
+				)
+				now := metav1.Now()
+				mcs.DeletionTimestamp = &now
+				mcs.Finalizers = []string{"some.finalizer/kcm"}
+				return mcs
+			}(),
+			newMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(driftSpec),
 				)
 				now := metav1.Now()
 				mcs.DeletionTimestamp = &now

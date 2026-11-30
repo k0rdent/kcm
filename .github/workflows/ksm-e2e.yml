@@ -1,12 +1,12 @@
 name: KSM E2E
 
 # The KSM scenarios live in their own repository and run this build through
-# their pipeline. They need no credentials -- every scenario uses
-# selfManagement on one k0s node in Docker -- so unlike the provider e2e this
-# runs on the ordinary pull_request trigger, with no secrets and no approval
-# gate. That is the point: a label or an approval only catches what someone
-# already suspected, and the regressions worth catching here are the ones
-# nobody did.
+# their pipeline. They need no credentials -- every scenario runs on k0s in
+# Docker, self-managed on one node, or adopted with the cluster in a second
+# container -- so unlike the provider e2e this runs on the ordinary
+# pull_request trigger, with no secrets and no approval gate. That is the
+# point: a label or an approval only catches what someone already suspected,
+# and the regressions worth catching here are the ones nobody did.
 
 on:
   pull_request:
@@ -26,11 +26,12 @@ on:
       - 'internal/webhook/**'
       - 'api/v1beta1/**'
       - 'cmd/**'
-      - 'templates/provider/kcm/**' # what deploy_k0rdent.sh installs
+      - 'templates/provider/**'
       - '.github/workflows/ksm-e2e.yml'
       - 'go.mod' # deps updates could change KSM behavior
       - 'go.sum'
       # Last, since a later pattern wins: nothing a scenario reaches.
+      - '!templates/provider/cluster-api-provider-*/**'
       - '!internal/controller/backup/**'
       - '!internal/controller/management_backup_controller.go'
       - '!internal/controller/accessmanagement_*.go'
@@ -40,7 +41,7 @@ on:
   # merge of two green branches, or the ksm-tests tag we pin. Every scenario,
   # against whatever main is at the time.
   schedule:
-    - cron: '43 5 * * *'
+    - cron: '21 3 * * *' # 03:21 UTC
 
   workflow_dispatch:
     inputs:
@@ -49,7 +50,13 @@ on:
         required: false
         default: ''
       scenarios:
-        description: 'Scenario ids, comma separated (empty = all)'
+        # Mirrors the list in the called workflow's own dispatch input.
+        description: >-
+          Scenario ids, comma separated: 101_basic, 102_reinstall, 201_svcdep,
+          202_svcdep_invalid, 301_upgrade, 302_upgrade_invalid_atomic,
+          401_mcsdep_valid, 402_mcsdep_invalid, 403_mcsdep_diamond,
+          501_no_chain, 502_chain_boundary, 503_direct_chain,
+          504_stepwise_chain (empty = all)
         required: false
         default: ''
 
@@ -66,12 +73,12 @@ jobs:
     # Pinned, not floating: the scenarios live in another repository, and on main
     # a change there would turn this red with nothing in this repository to
     # explain it. Bumping the tag is a pull request like any other.
-    uses: k0rdent/ksm-tests/.github/workflows/e2e.yml@v1.4.0
+    uses: k0rdent/ksm-tests/.github/workflows/e2e.yml@v1.5.2
     with:
       # The same ref as the uses: line above. A called workflow cannot discover
       # the ref it was reached at -- no context exposes it -- so it has to be
       # told, or it checks this repository out in place of its own.
-      ksm_ref: v1.4.0
+      ksm_ref: v1.5.2
       # The head commit, not the ref: a branch moves, and the run should say
       # exactly what it tested. head.repo is the fork on a fork pull request,
       # and the caller's own repository for a manual run.
@@ -82,4 +89,22 @@ jobs:
       # a label -- it assumes we know which of them a change can break, and
       # #3080 is what happens when that assumption is wrong. They run in
       # parallel, so all of them cost about as long as any one of them.
+      scenarios: ${{ inputs.scenarios }}
+
+  # The same pipeline on adopted clusters in place of self-managed ones.
+  ksm-adopted:
+    name: KSM Adopted
+    # Not on pull requests: it would double every PR's checks. No needs: on the
+    # job above -- a flaky self-managed scenario must not hide an adopted
+    # regression, and the called workflow keys concurrency on TEST_MODE.
+    if: github.event_name != 'pull_request'
+    # The same tag as the job above, for the same reason.
+    uses: k0rdent/ksm-tests/.github/workflows/e2e.yml@v1.5.2
+    with:
+      # The same ref as the uses: line, for the reason the job above gives.
+      ksm_ref: v1.5.2
+      KCM: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+      KCM_MODE: source
+      TEST_MODE: adopted
+      SRC_URL: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
       scenarios: ${{ inputs.scenarios }}

@@ -1,20 +1,20 @@
 apiVersion: k0rdent.mirantis.com/v1beta1
 kind: Release
 metadata:
-  name: kcm-1-13-0
+  name: kcm-0-0-0-dev
   annotations:
     helm.sh/resource-policy: keep
 spec:
-  version: 1.13.0
+  version: 0.0.0-dev
   kcm:
-    template: kcm-1-13-0
+    template: kcm-0-0-0-dev
   regional:
-    template: kcm-regional-1-13-0
+    template: kcm-regional-0-0-0-dev
   capi:
-    template: cluster-api-1-1-19
+    template: cluster-api-1-1-20
   providers:
     - name: cluster-api-provider-k0sproject-k0smotron
-      template: cluster-api-provider-k0sproject-k0smotron-1-0-39
+      template: cluster-api-provider-k0sproject-k0smotron-1-0-40
     - name: cluster-api-provider-azure
       template: cluster-api-provider-azure-1-0-31
     - name: cluster-api-provider-vsphere
@@ -34,4 +34,4 @@ spec:
     - name: cluster-api-provider-kubevirt
       template: cluster-api-provider-kubevirt-1-0-10
     - name: projectsveltos
-      template: projectsveltos-1-17-0
+      template: projectsveltos-1-18-0
