@@ -481,25 +481,41 @@ func updateClusterDeploymentLabel(ctx context.Context, cl crclient.Client, cd *k
 }
 
 // serviceDeployedHashes snapshots the LastDeployedHash of the given services so a
-// later wait can tell a redeployment apart from the release it replaced. Services
-// the ServiceSet does not track yet are simply absent from the result.
+// later wait can tell a redeployment apart from the release it replaced. It waits
+// until the ServiceSet tracks every expected service: one missing from the snapshot
+// leaves the later wait with nothing to compare against, and the release being
+// replaced satisfies it again.
 func serviceDeployedHashes(
 	ctx context.Context,
 	kc *kubeclient.KubeClient,
 	key crclient.ObjectKey,
 	services []kcmv1.Service,
 ) map[string]string {
-	serviceSet := &kcmv1.ServiceSet{}
-	Expect(kc.CrClient.Get(ctx, key, serviceSet)).NotTo(HaveOccurred(), "failed to fetch ServiceSet %s", key)
-
 	hashes := make(map[string]string, len(services))
-	for _, ss := range serviceSet.Status.Services {
-		for _, service := range services {
-			if ss.Name == service.Name {
-				hashes[ss.Name] = ss.LastDeployedHash
-			}
+	Eventually(func() error {
+		serviceSet := &kcmv1.ServiceSet{}
+		if err := kc.CrClient.Get(ctx, key, serviceSet); err != nil {
+			return fmt.Errorf("could not get ServiceSet %s: %w", key, err)
 		}
-	}
+
+		stateMap := make(map[string]kcmv1.ServiceState, len(serviceSet.Status.Services))
+		for _, ss := range serviceSet.Status.Services {
+			stateMap[ss.Name] = ss
+		}
+
+		clear(hashes)
+		for _, service := range services {
+			serviceState, ok := stateMap[service.Name]
+			if !ok {
+				logs.Printf("Service %s is not tracked in ServiceSet %s yet", service.Name, key)
+				return fmt.Errorf("service %s is not tracked in ServiceSet %s yet", service.Name, key)
+			}
+			hashes[service.Name] = serviceState.LastDeployedHash
+		}
+
+		return nil
+	}, 10*time.Minute, 10*time.Second).Should(Succeed())
+
 	return hashes
 }
 
