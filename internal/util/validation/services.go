@@ -36,6 +36,15 @@ var (
 	errDriftDetectionNotSupported = errors.New("SyncModeContinuousWithDriftDetection is not supported")
 )
 
+// IsDriftDetectionNotSupported reports whether err is, or wraps, the error returned by
+// [serviceSpecDriftDetection] (and its [ClusterDeployDriftDetection] /
+// [MultiClusterServiceDriftDetection] wrappers) when a spec requests the unsupported
+// ContinuousWithDriftDetection sync mode. It returns false for any other error, including
+// one returned by the same validation for an unrelated reason (e.g. malformed provider config).
+func IsDriftDetectionNotSupported(err error) bool {
+	return errors.Is(err, errDriftDetectionNotSupported)
+}
+
 // serviceSpecDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta1.ServiceSpec]
 // does not request the unsupported ContinuousWithDriftDetection sync mode, whether set via the
 // deprecated top-level syncMode field or via the provider-specific raw config.

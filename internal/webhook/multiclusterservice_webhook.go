@@ -53,17 +53,26 @@ func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv
 // being deleted. Otherwise a MultiClusterService that already requested the unsupported
 // ContinuousWithDriftDetection sync mode before this webhook existed would become stuck -
 // every future update to it, including the controller's own finalizer removal, would be
-// rejected.
+// rejected. Such an object is instead allowed through with a warning on every update.
+//
+// "Already had" is checked specifically for the drift-detection error, not merely any error:
+// the old spec may fail validation for an unrelated reason (e.g. malformed provider config)
+// without having requested drift detection, in which case the new, newly-introduced
+// drift-detection request must still be rejected.
 func (*MultiClusterServiceValidator) ValidateUpdate(_ context.Context, oldMCS, newMCS *kcmv1.MultiClusterService) (admission.Warnings, error) {
+	var warnings admission.Warnings
+
 	if newMCS.DeletionTimestamp.IsZero() {
 		if newErr := validationutil.MultiClusterServiceDriftDetection(newMCS); newErr != nil {
-			if oldErr := validationutil.MultiClusterServiceDriftDetection(oldMCS); oldErr == nil {
+			oldErr := validationutil.MultiClusterServiceDriftDetection(oldMCS)
+			if !validationutil.IsDriftDetectionNotSupported(oldErr) {
 				return admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"}, fmt.Errorf("%s: %w", invalidMultiClusterServiceMsg, newErr)
 			}
+			warnings = append(warnings, "syncMode ContinuousWithDriftDetection is unsupported; switch to Continuous")
 		}
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateDelete implements webhook.Validator so a webhook will be registered for the type.

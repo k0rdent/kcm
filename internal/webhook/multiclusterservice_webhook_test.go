@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admission/v1"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -105,6 +106,21 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 				mcs.Labels = map[string]string{"foo": "bar"}
 				return mcs
 			}(),
+			warnings: admission.Warnings{"syncMode ContinuousWithDriftDetection is unsupported; switch to Continuous"},
+		},
+		{
+			// The old spec fails validation, but for an unrelated reason (malformed
+			// provider config, not a request for drift detection): the newly-introduced
+			// drift-detection syncMode must still be rejected.
+			name: "should fail if syncMode is updated to ContinuousWithDriftDetection even though the old provider config was already invalid",
+			oldMCS: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`[]`)}},
+				}),
+			),
+			newMCS:   multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceSpec(driftSpec)),
+			warnings: admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"},
+			err:      "SyncModeContinuousWithDriftDetection is not supported",
 		},
 		{
 			// The controller itself updates the object as part of tearing it down
