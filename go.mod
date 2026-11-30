@@ -10,7 +10,7 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/cert-manager/cert-manager v1.21.3
 	github.com/fluxcd/helm-controller/api v1.7.2
-	github.com/fluxcd/pkg/apis/meta v1.39.0
+	github.com/fluxcd/pkg/apis/meta v1.40.0
 	github.com/fluxcd/pkg/runtime v0.123.0
 	github.com/fluxcd/source-controller/api v1.10.2
 	github.com/go-logr/logr v1.4.4
@@ -36,7 +36,7 @@ require (
 	helm.sh/helm/v3 v3.22.1
 	k8s.io/api v0.37.2
 	k8s.io/apiextensions-apiserver v0.37.2
-	k8s.io/apimachinery v0.37.2
+	k8s.io/apimachinery v0.37.3
 	k8s.io/apiserver v0.37.2
 	k8s.io/client-go v0.37.2
 	k8s.io/kubectl v0.37.2
