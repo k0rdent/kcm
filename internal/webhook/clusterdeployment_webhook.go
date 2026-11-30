@@ -56,6 +56,8 @@ var (
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type.
 func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, clusterDeployment *kcmv1.ClusterDeployment) (admission.Warnings, error) {
+	var warnings admission.Warnings
+
 	template, err := v.getClusterDeploymentTemplate(ctx, clusterDeployment.Namespace, clusterDeployment.Spec.Template)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, err)
@@ -74,6 +76,15 @@ func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, cluster
 		return admission.Warnings{"Failed to validate required providers"}, fmt.Errorf("failed to validate required providers: %w", err)
 	}
 
+	// A create is never rejected for requesting reload, unlike an update: a
+	// Velero/ManagementBackup restore, a GitOps re-sync, or a migration to a new
+	// management cluster are all creates of an object that may predate this
+	// validation, and none of them must be blocked. The adapter ignores the reloader
+	// setting either way, so this only warns the user that it has no effect.
+	if err := validationutil.ClusterDeployReload(clusterDeployment); err != nil {
+		warnings = append(warnings, "reload is not supported and will be ignored for the created ClusterDeployment")
+	}
+
 	if err := validationutil.ClusterTemplateK8sCompatibility(ctx, v.Client, template, clusterDeployment); err != nil {
 		return admission.Warnings{"Failed to validate k8s version compatibility with ServiceTemplates"}, fmt.Errorf("failed to validate k8s compatibility: %w", err)
 	}
@@ -90,7 +101,7 @@ func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, cluster
 		return nil, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, err)
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateUpdate implements webhook.Validator so a webhook will be registered for the type.
@@ -103,6 +114,21 @@ func (v *ClusterDeploymentValidator) ValidateUpdate(ctx context.Context, oldClus
 	template, err := v.getClusterDeploymentTemplate(ctx, newClusterDeployment.Namespace, newTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, err)
+	}
+
+	// Reject only a reload request newly introduced by this update, and skip the check
+	// entirely once the object is being deleted. Otherwise a ClusterDeployment that
+	// already requested the unsupported reload feature before this check shipped would
+	// become stuck - every future update to it, including the controller's own
+	// finalizer removal, would be rejected. Such an object is instead allowed through
+	// with a warning on every update, since the adapter ignores reload either way.
+	if newClusterDeployment.DeletionTimestamp.IsZero() {
+		if newErr := validationutil.ClusterDeployReload(newClusterDeployment); newErr != nil {
+			if oldErr := validationutil.ClusterDeployReload(oldClusterDeployment); oldErr == nil {
+				return admission.Warnings{"Failed to validate reload for provided ClusterDeployment"}, fmt.Errorf("%s: %w", invalidClusterDeploymentMsg, newErr)
+			}
+			warnings = append(warnings, "reload is not supported and will be ignored for the updated ClusterDeployment")
+		}
 	}
 
 	// Reject only a syncMode that is newly introduced by this update, and skip the check

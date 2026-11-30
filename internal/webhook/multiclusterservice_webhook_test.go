@@ -39,8 +39,18 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 		warnings admission.Warnings
 	}{
 		{
-			name: "should succeed if syncMode is not set",
+			name: "should succeed if reload and syncMode are not set",
 			mcs:  multiclusterservice.NewMultiClusterService(),
+		},
+		{
+			// A create must not be rejected for requesting reload: a Velero/ManagementBackup
+			// restore, a GitOps re-sync, or a migration to a new management cluster are all
+			// creates of an object that may predate this validation. Only a warning is given.
+			name: "should succeed with a warning if serviceSpec.reload is true",
+			mcs: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+			),
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the created MultiClusterService"},
 		},
 		{
 			name: "should fail if serviceSpec.syncMode is ContinuousWithDriftDetection",
@@ -70,6 +80,7 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 }
 
 func TestMultiClusterServiceValidateUpdate(t *testing.T) {
+	reloadSpec := kcmv1.ServiceSpec{Reload: true}                            //nolint:staticcheck
 	driftSpec := kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"} //nolint:staticcheck
 
 	tests := []struct {
@@ -80,9 +91,33 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 		warnings admission.Warnings
 	}{
 		{
-			name:   "should succeed if syncMode stays unset",
+			name:   "should succeed if reload and syncMode stay unset",
 			oldMCS: multiclusterservice.NewMultiClusterService(),
 			newMCS: multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceTemplate("tmpl")),
+		},
+		{
+			name:     "should fail if reload is newly introduced",
+			oldMCS:   multiclusterservice.NewMultiClusterService(),
+			newMCS:   multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceSpec(reloadSpec)),
+			warnings: admission.Warnings{"Failed to validate reload for provided MultiClusterService"},
+			err:      "reload is not supported",
+		},
+		{
+			// A MultiClusterService created before this validation shipped must stay
+			// editable: an update unrelated to reload must not be rejected just
+			// because the (pre-existing) reload is unsupported.
+			name: "should not fail when reload was already true and the update only adds a label",
+			oldMCS: multiclusterservice.NewMultiClusterService(
+				multiclusterservice.WithServiceSpec(reloadSpec),
+			),
+			newMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(reloadSpec),
+				)
+				mcs.Labels = map[string]string{"foo": "bar"}
+				return mcs
+			}(),
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the updated MultiClusterService"},
 		},
 		{
 			name:     "should fail if syncMode is newly introduced",
@@ -121,6 +156,29 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 			newMCS:   multiclusterservice.NewMultiClusterService(multiclusterservice.WithServiceSpec(driftSpec)),
 			warnings: admission.Warnings{"Failed to validate syncMode for provided MultiClusterService"},
 			err:      "SyncModeContinuousWithDriftDetection is not supported",
+		},
+		{
+			// The controller itself updates the object as part of tearing it down
+			// (e.g. to remove its finalizer); that update must not be rejected
+			// because of reload set before this validation shipped.
+			name: "should not fail when reload is true and the object is being deleted",
+			oldMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(reloadSpec),
+				)
+				now := metav1.Now()
+				mcs.DeletionTimestamp = &now
+				mcs.Finalizers = []string{"some.finalizer/kcm"}
+				return mcs
+			}(),
+			newMCS: func() *kcmv1.MultiClusterService {
+				mcs := multiclusterservice.NewMultiClusterService(
+					multiclusterservice.WithServiceSpec(reloadSpec),
+				)
+				now := metav1.Now()
+				mcs.DeletionTimestamp = &now
+				return mcs
+			}(),
 		},
 		{
 			// The controller itself updates the object as part of tearing it down

@@ -343,7 +343,7 @@ type ServiceSpec struct {
 	StopOnConflict bool `json:"stopOnConflict,omitempty"`
 	// +optional
 
-	// reload instances via rolling upgrade when a ConfigMap/Secret mounted as volume is modified.
+	// reload is unsupported and will be rejected by the admission webhook if set to true.
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	Reload bool `json:"reload,omitempty"`
