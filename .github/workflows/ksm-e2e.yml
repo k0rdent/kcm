@@ -50,7 +50,13 @@ on:
         required: false
         default: ''
       scenarios:
-        description: 'Scenario ids, comma separated (empty = all)'
+        # Mirrors the list in the called workflow's own dispatch input.
+        description: >-
+          Scenario ids, comma separated: 101_basic, 102_reinstall, 201_svcdep,
+          202_svcdep_invalid, 301_upgrade, 302_upgrade_invalid_atomic,
+          401_mcsdep_valid, 402_mcsdep_invalid, 403_mcsdep_diamond,
+          501_no_chain, 502_chain_boundary, 503_direct_chain,
+          504_stepwise_chain (empty = all)
         required: false
         default: ''
 
