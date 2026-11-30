@@ -1169,6 +1169,19 @@ var _ = Describe("MultiClusterService Controller", func() {
 				g.Expect(k8sClient.Update(ctx, multiClusterService)).To(Succeed())
 			}).Should(Succeed())
 
+			// Before the label goes: the reconciler reads the MultiClusterService
+			// through the cached mgrClient, and cleanupServiceSets deletes the
+			// ServiceSet of any cluster that no longer matches unless it sees the
+			// flag. A cache that has the label removal but not yet the flag deletes
+			// the ServiceSet for good -- the cluster does not match, so nothing
+			// recreates it, and every later assertion in this spec fails.
+			By("waiting for the mgrClient cache to observe KeepServicesOnSelectorMismatch")
+			Eventually(func(g Gomega) {
+				observedMCS := &kcmv1.MultiClusterService{}
+				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
+				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
+			}).Should(Succeed())
+
 			By("removing the matching label from the ClusterDeployment so the ServiceSet is preserved")
 			Eventually(func(g Gomega) {
 				fresh := &kcmv1.ClusterDeployment{}
