@@ -42,12 +42,14 @@ func TestMultiClusterServiceValidateCreate(t *testing.T) {
 			mcs:  multiclusterservice.NewMultiClusterService(),
 		},
 		{
-			name: "should fail if serviceSpec.reload is true",
+			// A create must not be rejected for requesting reload: a Velero/ManagementBackup
+			// restore, a GitOps re-sync, or a migration to a new management cluster are all
+			// creates of an object that may predate this validation. Only a warning is given.
+			name: "should succeed with a warning if serviceSpec.reload is true",
 			mcs: multiclusterservice.NewMultiClusterService(
 				multiclusterservice.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
 			),
-			warnings: admission.Warnings{"Failed to validate reload for provided MultiClusterService"},
-			err:      "reload is not supported",
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the created MultiClusterService"},
 		},
 	}
 
@@ -105,6 +107,7 @@ func TestMultiClusterServiceValidateUpdate(t *testing.T) {
 				mcs.Labels = map[string]string{"foo": "bar"}
 				return mcs
 			}(),
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the updated MultiClusterService"},
 		},
 		{
 			// The controller itself updates the object as part of tearing it down

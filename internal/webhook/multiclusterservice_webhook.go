@@ -38,12 +38,20 @@ func (v *MultiClusterServiceValidator) SetupWebhookWithManager(mgr ctrl.Manager)
 var _ admission.Validator[*kcmv1.MultiClusterService] = &MultiClusterServiceValidator{}
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type.
+//
+// Mirrors ClusterDeploymentValidator.ValidateCreate's reload handling: never reject a create
+// for requesting reload, since a Velero/ManagementBackup restore, a GitOps re-sync, or a
+// migration to a new management cluster are all creates of an object that may predate this
+// validation. The adapter ignores the reloader setting either way, so this only warns the
+// user that it has no effect.
 func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv1.MultiClusterService) (admission.Warnings, error) {
+	var warnings admission.Warnings
+
 	if err := validationutil.MultiClusterServiceReload(mcs); err != nil {
-		return admission.Warnings{"Failed to validate reload for provided MultiClusterService"}, fmt.Errorf("%s: %w", invalidMultiClusterServiceMsg, err)
+		warnings = append(warnings, "reload is not supported and will be ignored for the created MultiClusterService")
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateUpdate implements webhook.Validator so a webhook will be registered for the type.
@@ -52,17 +60,22 @@ func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv
 // request newly introduced by this update, and skip the check entirely once the object is
 // being deleted. Otherwise a MultiClusterService that already requested the unsupported
 // reload feature before this webhook existed would become stuck - every future update to
-// it, including the controller's own finalizer removal, would be rejected.
+// it, including the controller's own finalizer removal, would be rejected. Such an object
+// is instead allowed through with a warning on every update, since the adapter ignores
+// reload either way.
 func (*MultiClusterServiceValidator) ValidateUpdate(_ context.Context, oldMCS, newMCS *kcmv1.MultiClusterService) (admission.Warnings, error) {
+	var warnings admission.Warnings
+
 	if newMCS.DeletionTimestamp.IsZero() {
 		if newErr := validationutil.MultiClusterServiceReload(newMCS); newErr != nil {
 			if oldErr := validationutil.MultiClusterServiceReload(oldMCS); oldErr == nil {
 				return admission.Warnings{"Failed to validate reload for provided MultiClusterService"}, fmt.Errorf("%s: %w", invalidMultiClusterServiceMsg, newErr)
 			}
+			warnings = append(warnings, "reload is not supported and will be ignored for the updated MultiClusterService")
 		}
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateDelete implements webhook.Validator so a webhook will be registered for the type.

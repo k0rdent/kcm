@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -43,8 +44,15 @@ var (
 // (Sveltos) state-management provider: a non-default provider's config is opaque to this
 // package and may not even be a JSON object, let alone use "reloader" with Sveltos's meaning.
 func serviceSpecReload(spec kcmv1.ServiceSpec) error {
-	if spec.Reload { //nolint:staticcheck // SA1019: still need to catch the deprecated field until it's removed
-		return errReloadNotSupported
+	// The deprecated top-level reload field is only honored by
+	// [github.com/K0rdent/kcm/internal/serviceset.StateManagementProviderConfigFromServiceSpec]
+	// when neither provider name nor config is set; in every other combination it has no
+	// effect and must not be rejected.
+	if spec.Provider.Name == "" && spec.Provider.Config == nil {
+		if spec.Reload { //nolint:staticcheck // SA1019: still need to catch the deprecated field until it's removed
+			return errReloadNotSupported
+		}
+		return nil
 	}
 
 	if spec.Provider.Config == nil || len(spec.Provider.Config.Raw) == 0 {
@@ -61,8 +69,16 @@ func serviceSpecReload(spec kcmv1.ServiceSpec) error {
 		return nil //nolint:nilerr // intentionally lenient: an unparseable config isn't this function's concern
 	}
 
-	if reloader, ok := params["reloader"].(bool); ok && reloader {
-		return errReloadNotSupported
+	for key, val := range params {
+		if !strings.EqualFold(key, "reloader") {
+			continue
+		}
+		// Match json.Unmarshal's own case-insensitive key matching into a struct field,
+		// which this map lookup replaces.
+		if reloader, ok := val.(bool); ok && reloader {
+			return errReloadNotSupported
+		}
+		break
 	}
 
 	return nil

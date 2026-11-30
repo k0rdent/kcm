@@ -221,7 +221,10 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 			},
 		},
 		{
-			name: "should fail if serviceSpec.reload is true",
+			// A create must not be rejected for requesting reload: a Velero/ManagementBackup
+			// restore, a GitOps re-sync, or a migration to a new management cluster are all
+			// creates of an object that may predate this validation. Only a warning is given.
+			name: "should succeed with a warning if serviceSpec.reload is true",
 			ClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
@@ -235,8 +238,7 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 					template.WithValidationStatus(kcmv1.TemplateValidationStatus{Valid: true}),
 				),
 			},
-			warnings: admission.Warnings{"Failed to validate reload for provided ClusterDeployment"},
-			err:      "reload is not supported",
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the created ClusterDeployment"},
 		},
 		{
 			name: "should fail if the ServiceTemplates are not found in same namespace",
@@ -583,6 +585,7 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 					template.WithValidationStatus(kcmv1.TemplateValidationStatus{Valid: true}),
 				),
 			},
+			warnings: admission.Warnings{"reload is not supported and will be ignored for the updated ClusterDeployment"},
 		},
 		{
 			// The controller itself updates the object as part of tearing it down

@@ -81,6 +81,33 @@ func TestServiceSpecReload(t *testing.T) {
 				},
 			},
 		},
+		{
+			// StateManagementProviderConfigFromServiceSpec never reads the deprecated
+			// top-level reload field once a provider name is set: it has no effect, so
+			// it must not be rejected either.
+			name: "top-level reload true with provider name set and no config: success",
+			spec: kcmv1.ServiceSpec{
+				Reload:   true, //nolint:staticcheck
+				Provider: kcmv1.StateManagementProviderConfig{Name: "other-provider"},
+			},
+		},
+		{
+			// StateManagementProviderConfigFromServiceSpec never reads the deprecated
+			// top-level reload field once provider.config is set: it has no effect, so
+			// it must not be rejected either.
+			name: "top-level reload true with provider.config set: success",
+			spec: kcmv1.ServiceSpec{
+				Reload:   true, //nolint:staticcheck
+				Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{}`)}},
+			},
+		},
+		{
+			name: "provider.config Reloader (different case) true: error",
+			spec: kcmv1.ServiceSpec{
+				Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"Reloader":true}`)}},
+			},
+			wantErr: "reload is not supported",
+		},
 	}
 
 	for _, tt := range tests {
