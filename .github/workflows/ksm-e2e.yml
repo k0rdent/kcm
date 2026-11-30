@@ -1,12 +1,12 @@
 name: KSM E2E
 
 # The KSM scenarios live in their own repository and run this build through
-# their pipeline. They need no credentials -- every scenario uses
-# selfManagement on one k0s node in Docker -- so unlike the provider e2e this
-# runs on the ordinary pull_request trigger, with no secrets and no approval
-# gate. That is the point: a label or an approval only catches what someone
-# already suspected, and the regressions worth catching here are the ones
-# nobody did.
+# their pipeline. They need no credentials -- every scenario runs on k0s in
+# Docker, self-managed on one node, or adopted with the cluster in a second
+# container -- so unlike the provider e2e this runs on the ordinary
+# pull_request trigger, with no secrets and no approval gate. That is the
+# point: a label or an approval only catches what someone already suspected,
+# and the regressions worth catching here are the ones nobody did.
 
 on:
   pull_request:
@@ -41,7 +41,7 @@ on:
   # merge of two green branches, or the ksm-tests tag we pin. Every scenario,
   # against whatever main is at the time.
   schedule:
-    - cron: '21 3 * * 1-5' # 03:21 UTC; Mon-Fri
+    - cron: '21 3 * * *' # 03:21 UTC
 
   workflow_dispatch:
     inputs:
@@ -63,7 +63,7 @@ concurrency:
 
 jobs:
   ksm:
-    name: KSM Self
+    name: KSM
     # Pinned, not floating: the scenarios live in another repository, and on main
     # a change there would turn this red with nothing in this repository to
     # explain it. Bumping the tag is a pull request like any other.
@@ -88,9 +88,10 @@ jobs:
   # The same pipeline on adopted clusters in place of self-managed ones.
   ksm-adopted:
     name: KSM Adopted
-    needs: ksm
-    # Only run on schedule event not to overwhelm PR checks
-    if: github.event_name == 'schedule'
+    # Not on pull requests: it would double every PR's checks. No needs: on the
+    # job above -- a flaky self-managed scenario must not hide an adopted
+    # regression, and the called workflow keys concurrency on TEST_MODE.
+    if: github.event_name != 'pull_request'
     # The same tag as the job above, for the same reason.
     uses: k0rdent/ksm-tests/.github/workflows/e2e.yml@v1.5.1
     with:
@@ -99,5 +100,5 @@ jobs:
       KCM: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
       KCM_MODE: source
       TEST_MODE: adopted
-      SRC_URL: ${{ format('{0}/{1}.git', github.server_url, github.repository) }}
+      SRC_URL: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
       scenarios: ${{ inputs.scenarios }}
