@@ -48,6 +48,12 @@ unit- and env-tests:
 make lint lint-kube-api test
 ```
 
+If you changed anything under `.github/workflows`, lint it as well:
+
+```bash
+make lint-actions
+```
+
 Before you commit the changes, generate the code and templates.
 Optionally, a base and a head commits to diff changes from can be set:
 

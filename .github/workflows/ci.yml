@@ -200,7 +200,7 @@ jobs:
       - name: Lint and test Helm charts
         run: make lint-charts
 
-  # runs in parallel with lint-test so a broken workflow fails fast
+  # depends on no other job, so a broken workflow fails within a minute
   lint-actions:
     name: Lint GitHub Actions
     # shellcheck, which actionlint shells out to for `run:` blocks, is preinstalled
@@ -228,7 +228,7 @@ jobs:
       # cache is of no use for that, hence no Go caching here
       - name: Setup Go
         if: steps.cache-actionlint.outputs.cache-hit != 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
