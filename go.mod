@@ -11,7 +11,7 @@ require (
 	github.com/cert-manager/cert-manager v1.21.3
 	github.com/fluxcd/helm-controller/api v1.7.2
 	github.com/fluxcd/pkg/apis/meta v1.40.0
-	github.com/fluxcd/pkg/runtime v0.123.0
+	github.com/fluxcd/pkg/runtime v0.124.0
 	github.com/fluxcd/source-controller/api v1.10.2
 	github.com/go-logr/logr v1.4.4
 	github.com/google/uuid v1.6.0
@@ -35,9 +35,9 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	helm.sh/helm/v3 v3.22.1
 	k8s.io/api v0.37.3
-	k8s.io/apiextensions-apiserver v0.37.2
+	k8s.io/apiextensions-apiserver v0.37.3
 	k8s.io/apimachinery v0.37.3
-	k8s.io/apiserver v0.37.2
+	k8s.io/apiserver v0.37.3
 	k8s.io/client-go v0.37.3
 	k8s.io/kubectl v0.37.3
 	kubevirt.io/api v1.10.0
@@ -95,7 +95,7 @@ require (
 	github.com/exponent-io/jsonpath v0.0.0-20210407135951-1de76d718b3f // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/fluxcd/pkg/apis/acl v0.12.0 // indirect
-	github.com/fluxcd/pkg/apis/kustomize v1.23.0 // indirect
+	github.com/fluxcd/pkg/apis/kustomize v1.24.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect
 	github.com/go-asn1-ber/asn1-ber v1.5.8-0.20250403174932-29230038a667 // indirect
