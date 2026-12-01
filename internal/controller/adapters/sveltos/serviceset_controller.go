@@ -526,6 +526,26 @@ func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient cl
 			}
 			return ctrl.Result{RequeueAfter: r.requeueInterval}, nil
 		}
+
+		// Sveltos skips a paused Profile entirely, its own finalizer included, so a
+		// Profile left paused outlives the ServiceSet, and the ClusterDeployment
+		// waiting on that ServiceSet never finishes deleting. Pausing holds
+		// reconciliation of the services, not the removal of the Profile itself.
+		//
+		// Only once the Profile is terminating: unpausing it while it is still live
+		// would hand sveltos a window to roll out whatever the pause was holding
+		// back, and would leave it live and unpaused if the deletion then failed.
+		if annotations := profile.GetAnnotations(); annotations != nil {
+			if _, paused := annotations[addoncontrollerv1beta1.ProfilePausedAnnotation]; paused {
+				l.Info("Unpausing the terminating Profile so that sveltos can finalize it", "profile", profile.GetName())
+				delete(annotations, addoncontrollerv1beta1.ProfilePausedAnnotation)
+				profile.SetAnnotations(annotations)
+				if err = rgnClient.Update(ctx, profile); err != nil {
+					return ctrl.Result{}, fmt.Errorf("failed to unpause Profile: %w", err)
+				}
+			}
+		}
+
 		l.V(1).Info("Waiting for Profile to be deleted", "profile", profile.GetName())
 		return ctrl.Result{RequeueAfter: r.requeueInterval}, nil
 	}

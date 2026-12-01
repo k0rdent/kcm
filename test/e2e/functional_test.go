@@ -17,7 +17,6 @@ package e2e
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -41,14 +40,27 @@ import (
 )
 
 const (
-	helmRepositoryName   = "k0rdent-catalog"
-	templateChainName    = "ingress-nginx"
-	nginxChartName       = "ingress-nginx"
-	openCostChartName    = "opencost"
-	openCostChartVersion = "2.3.2"
-	nginxServiceName     = "managed-ingress-nginx"
-	validatorTimeout     = 30 * time.Minute
-	validatorPoll        = 10 * time.Second
+	helmRepositoryName = "k0rdent-catalog"
+	templateChainName  = "ingress-nginx"
+	nginxChartName     = "ingress-nginx"
+	nginxServiceName   = "managed-ingress-nginx"
+	validatorTimeout   = 30 * time.Minute
+	validatorPoll      = 10 * time.Second
+
+	// The MultiClusterService release lands in the same cluster as the per-cluster
+	// one from the ClusterDeployment, so it needs its own namespace and IngressClass:
+	// IngressClass is cluster-scoped and has a fixed name, every other cluster-scoped
+	// object the chart renders is release-prefixed.
+	mcsServiceNamespace = "nginx-mcs"
+	mcsServiceValues    = `ingress-nginx:
+  controller:
+    ingressClassResource:
+      name: nginx-mcs
+      controllerValue: k8s.io/ingress-nginx-mcs
+`
+	mcsServiceValuesUpdated = mcsServiceValues + `    metrics:
+      enabled: true
+`
 )
 
 var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docker"), Ordered, ContinueOnFailure, func() {
@@ -62,7 +74,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 	)
 
 	nginxVersions := []string{"4.11.3", "4.11.5", "4.12.3", "4.13.0"}
-	multiClusterServiceTemplate := fmt.Sprintf("%s-%s", openCostChartName, strings.ReplaceAll(openCostChartVersion, ".", "-"))
+	multiClusterServiceTemplate := fmt.Sprintf("%s-%s", nginxChartName, strings.ReplaceAll(nginxVersions[len(nginxVersions)-1], ".", "-"))
 
 	BeforeAll(func() {
 		By("Creating kube client")
@@ -80,19 +92,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			URL:  "oci://ghcr.io/k0rdent/catalog/charts",
 		}
 
-		serviceTemplateSpecs = make([]kcmv1.ServiceTemplateSpec, 0)
-		serviceTemplateSpecs = append(serviceTemplateSpecs, kcmv1.ServiceTemplateSpec{
-			Helm: &kcmv1.HelmSpec{
-				ChartSpec: &sourcev1.HelmChartSpec{
-					Chart: openCostChartName,
-					SourceRef: sourcev1.LocalHelmChartSourceReference{
-						Kind: sourcev1.HelmRepositoryKind,
-						Name: helmRepositoryName,
-					},
-					Version: openCostChartVersion,
-				},
-			},
-		})
+		serviceTemplateSpecs = make([]kcmv1.ServiceTemplateSpec, 0, len(nginxVersions))
 		supportedTemplates = make([]kcmv1.SupportedTemplate, 0, len(nginxVersions))
 
 		for i := range nginxVersions {
@@ -192,7 +192,8 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			sd, deleteFn := createAndWaitCluster(ctx, kc, clusterName)
 			clusterDeleteFunc = deleteFn
 
-			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, openCostChartName, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValues
 			multiclusterservice.CreateMultiClusterService(ctx, kc.CrClient, mcs)
 			multiclusterservice.ValidateMultiClusterService(ctx, kc, multiClusterServiceName, 1)
 
@@ -216,7 +217,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			sd, deleteFn := createAndWaitCluster(ctx, kc, clusterName)
 			clusterDeleteFunc = deleteFn
 
-			waitForServiceDeployments(ctx, kc, sd, sd.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, crclient.ObjectKeyFromObject(sd), sd.Spec.ServiceSpec.Services, nil)
 
 			serviceSet := &kcmv1.ServiceSet{
 				Name:      sd.Name,
@@ -267,7 +268,8 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 
 			clusterDeleteFunc = deleteFn
 
-			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, openCostChartName, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValues
 			mcsServiceSpec := mcs.Spec.ServiceSpec
 			mcs.Spec.ServiceSpec = kcmv1.ServiceSpec{}
 			multiclusterservice.CreateMultiClusterService(ctx, kc.CrClient, mcs)
@@ -280,8 +282,8 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 
 			multiclusterservice.ValidateMultiClusterService(ctx, kc, multiClusterServiceName, 1)
 
-			waitForServiceDeployments(ctx, kc, sd, mcs.Spec.ServiceSpec.Services)
 			serviceSetObjectKey := serviceset.ObjectKey(kubeutil.DefaultSystemNamespace, sd, mcs)
+			waitForServiceDeployments(ctx, kc, serviceSetObjectKey, mcs.Spec.ServiceSpec.Services, nil)
 			validateClusterProfile(ctx, serviceSetObjectKey, mcs.Spec.ServiceSpec, kc)
 
 			Eventually(func() error {
@@ -308,10 +310,11 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			clusterName = clusterdeployment.GenerateUniqueClusterName(fmt.Sprintf("docker-%d", i))
 
 			sd, deleteFn := createAndWaitCluster(ctx, kc, clusterName)
-			waitForServiceDeployments(ctx, kc, sd, sd.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, crclient.ObjectKeyFromObject(sd), sd.Spec.ServiceSpec.Services, nil)
 			clusterDeleteFunc = deleteFn
 
-			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, openCostChartName, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
+			mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValues
 			mcsServiceSpec := mcs.Spec.ServiceSpec
 			mcs.Spec.ServiceSpec = kcmv1.ServiceSpec{}
 			multiclusterservice.CreateMultiClusterService(ctx, kc.CrClient, mcs)
@@ -327,14 +330,18 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			multiclusterservice.ValidateMultiClusterService(ctx, kc, multiClusterServiceName, 1)
 			validateClusterProfile(ctx, serviceSetObjectKey, mcs.Spec.ServiceSpec, kc)
 
+			// The service name does not change across the values update, so a plain
+			// Deployed check is already satisfied by the release from before it.
+			priorHashes := serviceDeployedHashes(ctx, kc, serviceSetObjectKey, mcs.Spec.ServiceSpec.Services)
+
 			Eventually(func() error {
 				Expect(kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(mcs), mcs)).NotTo(HaveOccurred(), "failed to fetch MulticlusterService")
-				mcs.Spec.ServiceSpec.Services[0].Values = "opencost:\n            ui:\n              enabled: false"
+				mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValuesUpdated
 				Expect(kc.CrClient.Update(ctx, mcs)).NotTo(HaveOccurred())
 				return nil
 			}).WithTimeout(1 * time.Minute).WithPolling(10 * time.Second).Should(Succeed())
 
-			waitForServiceDeployments(ctx, kc, sd, mcs.Spec.ServiceSpec.Services)
+			waitForServiceDeployments(ctx, kc, serviceSetObjectKey, mcs.Spec.ServiceSpec.Services, priorHashes)
 			validateClusterProfile(ctx, serviceSetObjectKey, mcs.Spec.ServiceSpec, kc)
 
 			multiclusterservice.DeleteMultiClusterService(ctx, kc.CrClient, mcs)
@@ -473,21 +480,22 @@ func updateClusterDeploymentLabel(ctx context.Context, cl crclient.Client, cd *k
 	clusterdeployment.Update(ctx, cl, &toUpdate)
 }
 
-// waitForServiceDeployments waits until the given services are in deployed state
-func waitForServiceDeployments(
+// serviceDeployedHashes snapshots the LastDeployedHash of the given services so a
+// later wait can tell a redeployment apart from the release it replaced. It waits
+// until the ServiceSet tracks every expected service: one missing from the snapshot
+// leaves the later wait with nothing to compare against, and the release being
+// replaced satisfies it again.
+func serviceDeployedHashes(
 	ctx context.Context,
 	kc *kubeclient.KubeClient,
-	sd *kcmv1.ClusterDeployment,
+	key crclient.ObjectKey,
 	services []kcmv1.Service,
-) {
-	serviceSet := &kcmv1.ServiceSet{
-		Name:      sd.Name,
-		Namespace: sd.Namespace,
-	}
-
+) map[string]string {
+	hashes := make(map[string]string, len(services))
 	Eventually(func() error {
-		if err := kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(serviceSet), serviceSet); err != nil {
-			return fmt.Errorf("could not get ServiceSet: %w", err)
+		serviceSet := &kcmv1.ServiceSet{}
+		if err := kc.CrClient.Get(ctx, key, serviceSet); err != nil {
+			return fmt.Errorf("could not get ServiceSet %s: %w", key, err)
 		}
 
 		stateMap := make(map[string]kcmv1.ServiceState, len(serviceSet.Status.Services))
@@ -495,10 +503,57 @@ func waitForServiceDeployments(
 			stateMap[ss.Name] = ss
 		}
 
-		for i, service := range slices.Backward(services) {
+		clear(hashes)
+		for _, service := range services {
 			serviceState, ok := stateMap[service.Name]
 			if !ok {
-				continue
+				logs.Printf("Service %s is not tracked in ServiceSet %s yet", service.Name, key)
+				return fmt.Errorf("service %s is not tracked in ServiceSet %s yet", service.Name, key)
+			}
+			hashes[service.Name] = serviceState.LastDeployedHash
+		}
+
+		return nil
+	}, 10*time.Minute, 10*time.Second).Should(Succeed())
+
+	return hashes
+}
+
+// waitForServiceDeployments waits until every expected service is Deployed in the
+// ServiceSet identified by key. The key matters: a ClusterDeployment's own services
+// live in a ServiceSet named after it, the ones a MultiClusterService contributes
+// live in a separate ServiceSet, and asking the wrong one finds no service at all.
+//
+// priorHashes, when given, holds the LastDeployedHash each service was at before the
+// change being waited on. A service then has to report a different, non-empty hash to
+// count as deployed: without that, an update that keeps the service name would be
+// satisfied by the state left behind by the release it is replacing.
+func waitForServiceDeployments(
+	ctx context.Context,
+	kc *kubeclient.KubeClient,
+	key crclient.ObjectKey,
+	services []kcmv1.Service,
+	priorHashes map[string]string,
+) {
+	Eventually(func() error {
+		serviceSet := &kcmv1.ServiceSet{}
+		if err := kc.CrClient.Get(ctx, key, serviceSet); err != nil {
+			return fmt.Errorf("could not get ServiceSet %s: %w", key, err)
+		}
+
+		stateMap := make(map[string]kcmv1.ServiceState, len(serviceSet.Status.Services))
+		for _, ss := range serviceSet.Status.Services {
+			stateMap[ss.Name] = ss
+		}
+
+		for _, service := range services {
+			// A service absent from the status is not yet tracked, which is a
+			// state to wait out, not to pass over: skipping it silently lets a
+			// ServiceSet that never learns about the service report success.
+			serviceState, ok := stateMap[service.Name]
+			if !ok {
+				logs.Printf("Service %s is not tracked in ServiceSet %s yet", service.Name, key)
+				return fmt.Errorf("service %s is not tracked in ServiceSet %s yet", service.Name, key)
 			}
 
 			if serviceState.State != kcmv1.ServiceStateDeployed {
@@ -506,8 +561,14 @@ func waitForServiceDeployments(
 				return fmt.Errorf("service %s in %s state: %s", service.Name, serviceState.State, serviceState.FailureMessage)
 			}
 
+			if prior, waited := priorHashes[service.Name]; waited {
+				if serviceState.LastDeployedHash == "" || serviceState.LastDeployedHash == prior {
+					logs.Printf("Service %s still at the pre-update hash %q", service.Name, prior)
+					return fmt.Errorf("service %s still at the pre-update hash %q", service.Name, prior)
+				}
+			}
+
 			logs.Printf("Service %s is deployed", service.Name)
-			services = append(services[:i], services[i+1:]...)
 		}
 
 		return nil

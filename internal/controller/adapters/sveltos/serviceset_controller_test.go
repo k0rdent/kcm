@@ -928,6 +928,87 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 		})
 	})
 
+	Context("When ServiceSet is deleted while its Profile is still paused", func() {
+		It("should unpause the Profile so that sveltos can finalize it", func() {
+			const sveltosProfileFinalizer = "profilefinalizer.projectsveltos.io"
+
+			By("making StateManagementProvider ready", func() {
+				stateManagementProvider.Status.Ready = true
+				Expect(cl.Status().Update(ctx, &stateManagementProvider)).To(Succeed())
+			})
+
+			By("reconciling to create the Profile", func() {
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&serviceSet)})
+				Expect(err).To(Succeed())
+			})
+
+			By("holding the Profile with the sveltos finalizer", func() {
+				prof := addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &prof)).To(Succeed())
+				prof.Finalizers = append(prof.Finalizers, sveltosProfileFinalizer)
+				Expect(cl.Update(ctx, &prof)).To(Succeed())
+
+				// Registered as soon as the finalizer is held: an assertion failing
+				// below would otherwise leave both objects undeletable and hang the
+				// namespace teardown in AfterEach, hiding the real failure behind
+				// whichever Ordered spec trips over the leftovers first.
+				DeferCleanup(func() {
+					p := addoncontrollerv1beta1.Profile{}
+					if err := cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &p); err == nil {
+						p.Finalizers = nil
+						Expect(cl.Update(ctx, &p)).To(Succeed())
+					}
+
+					ss := &kcmv1.ServiceSet{}
+					if err := cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss); err == nil {
+						ss.Finalizers = nil
+						Expect(cl.Update(ctx, ss)).To(Succeed())
+					}
+				})
+			})
+
+			By("pausing the ServiceSet and propagating the pause to the Profile", func() {
+				ss := &kcmv1.ServiceSet{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss)).To(Succeed())
+				ss.SetAnnotations(map[string]string{kcmv1.ServiceSetPausedAnnotation: "true"})
+				Expect(cl.Update(ctx, ss)).To(Succeed())
+
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&serviceSet)})
+				Expect(err).To(Succeed())
+
+				prof := addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &prof)).To(Succeed())
+				Expect(prof.Annotations).To(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+			})
+
+			By("deleting the ServiceSet while the Profile is paused", func() {
+				Expect(cl.Delete(ctx, &serviceSet)).To(Succeed())
+			})
+
+			By("first reconcile: the Profile is deleted but stays paused while live", func() {
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&serviceSet)})
+				Expect(err).To(Succeed())
+				Expect(result.RequeueAfter).To(Equal(reconciler.requeueInterval))
+
+				prof := addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &prof)).To(Succeed())
+				Expect(prof.DeletionTimestamp.IsZero()).To(BeFalse())
+				Expect(prof.Annotations).To(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation),
+					"a live Profile must not be unpaused: sveltos would reconcile what the pause held back")
+			})
+
+			By("second reconcile: the terminating Profile loses the pause annotation", func() {
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&serviceSet)})
+				Expect(err).To(Succeed())
+				Expect(result.RequeueAfter).To(Equal(reconciler.requeueInterval))
+
+				prof := addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &prof)).To(Succeed())
+				Expect(prof.Annotations).NotTo(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+			})
+		})
+	})
+
 	Context("When ServiceSet is deleted with no Profile and empty service list", func() {
 		It("should remove the finalizer and allow object deletion", func() {
 			By("deleting the ServiceSet to trigger reconcileDelete", func() {
