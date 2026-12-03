@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ import (
 	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
+	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -65,6 +67,7 @@ import (
 // ManagementReconciler reconciles a Management object
 type ManagementReconciler struct {
 	Client                        client.Client
+	APIReader                     client.Reader // uncached, for kinds whose CRD may be removed while reading them
 	Manager                       manager.Manager
 	Config                        *rest.Config
 	DynamicClient                 *dynamic.DynamicClient
@@ -516,6 +519,12 @@ func (r *ManagementReconciler) delete(ctx context.Context, management *kcmv1.Man
 		l.Error(err, "deleting helm releases")
 		return ctrl.Result{}, err
 	}
+	// Runs while the HelmReleases are still being removed too: uninstalling Sveltos deletes its
+	// CRDs, which cannot finish while one of its objects still holds a Sveltos finalizer.
+	if err := r.releaseSveltosObjects(ctx); err != nil {
+		l.Error(err, "releasing Sveltos objects")
+		return ctrl.Result{}, err
+	}
 	if requeue {
 		return ctrl.Result{RequeueAfter: r.defaultRequeueTime}, nil
 	}
@@ -599,6 +608,62 @@ func (r *ManagementReconciler) removeHelmReleases(ctx context.Context, kcmReleas
 	}
 
 	return requeue, nil
+}
+
+const sveltosFinalizerDomain = "projectsveltos.io"
+
+// sveltosKindsToRelease are the Sveltos kinds that outlive their controller during an uninstall:
+// nothing else deletes them, so the CRD removal that follows cascades onto them and then blocks on
+// a finalizer whose owner is already gone.
+var sveltosKindsToRelease = []string{
+	libsveltosv1beta1.SveltosClusterKind,
+	libsveltosv1beta1.ClassifierKind,
+}
+
+// releaseSveltosObjects removes every Sveltos finalizer from the objects of [sveltosKindsToRelease].
+// Only the Sveltos controllers remove those finalizers, and they are uninstalled together with the
+// other providers, after which an object such as the self-registered mgmt/mgmt SveltosCluster or the
+// default Classifier, its namespace, and the CRD holding customresourcecleanup, could never be
+// deleted.
+//
+// Finalizers are matched by domain rather than by name: the owning controller is being removed
+// either way, and the set of finalizers Sveltos uses changes between its releases.
+func (r *ManagementReconciler) releaseSveltosObjects(ctx context.Context) error {
+	var errs error
+	for _, kind := range sveltosKindsToRelease {
+		objects := &metav1.PartialObjectMetadataList{}
+		objects.SetGroupVersionKind(libsveltosv1beta1.GroupVersion.WithKind(kind))
+		if err := r.APIReader.List(ctx, objects); err != nil {
+			if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+				continue // the CRD of this kind is already gone
+			}
+			errs = errors.Join(errs, fmt.Errorf("failed to list %s objects: %w", kind, err))
+			continue
+		}
+
+		for _, object := range objects.Items {
+			kept := slices.DeleteFunc(slices.Clone(object.Finalizers), isSveltosFinalizer)
+			if len(kept) == len(object.Finalizers) {
+				continue
+			}
+
+			patch := client.MergeFromWithOptions(object.DeepCopy(), client.MergeFromWithOptimisticLock{})
+			object.Finalizers = kept
+			if err := r.Client.Patch(ctx, &object, patch); client.IgnoreNotFound(err) != nil {
+				errs = errors.Join(errs, fmt.Errorf("failed to remove finalizers from %s %s/%s: %w", kind, object.Namespace, object.Name, err))
+			}
+		}
+	}
+
+	return errs
+}
+
+// isSveltosFinalizer reports whether the finalizer belongs to the projectsveltos.io domain, both in
+// the bare form (classifierfinalizer.projectsveltos.io) and the qualified one
+// (sveltos-agent.projectsveltos.io/classifier).
+func isSveltosFinalizer(finalizer string) bool {
+	domain, _, _ := strings.Cut(finalizer, "/")
+	return domain == sveltosFinalizerDomain || strings.HasSuffix(domain, "."+sveltosFinalizerDomain)
 }
 
 func (r *ManagementReconciler) removeHelmCharts(ctx context.Context, opts *client.ListOptions) (requeue bool, err error) {
@@ -911,6 +976,7 @@ func (r *ManagementReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	r.Manager = mgr
 	r.Client = mgr.GetClient()
+	r.APIReader = mgr.GetAPIReader()
 	r.Config = mgr.GetConfig()
 	r.DynamicClient = dc
 

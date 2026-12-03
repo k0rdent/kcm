@@ -297,6 +297,7 @@ rules:
 - apiGroups:
   - lib.projectsveltos.io
   resources:
+  - classifiers
   - sveltosclusters
   - sveltosclusters/status
   verbs:
