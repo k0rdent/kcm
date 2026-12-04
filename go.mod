@@ -41,7 +41,7 @@ require (
 	k8s.io/client-go v0.37.3
 	k8s.io/kubectl v0.37.3
 	kubevirt.io/api v1.10.0
-	kubevirt.io/containerized-data-importer-api v1.66.1
+	kubevirt.io/containerized-data-importer-api v1.67.0
 	sigs.k8s.io/cluster-api v1.14.4
 	sigs.k8s.io/cluster-api-ipam-provider-in-cluster v1.1.0
 	sigs.k8s.io/cluster-api-operator v0.30.1
