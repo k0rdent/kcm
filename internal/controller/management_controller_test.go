@@ -28,6 +28,7 @@ import (
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -591,6 +592,108 @@ var _ = Describe("Management Controller", func() {
 		})
 	})
 
+	Context("releaseSveltosObjects", func() {
+		const (
+			agentFinalizer = "sveltos-agent.projectsveltos.io/classifier"
+			otherFinalizer = "k0rdent.mirantis.com/test-finalizer"
+
+			timeout  = time.Second * 10
+			interval = time.Millisecond * 250
+		)
+
+		newClassifier := func(name string, finalizers ...string) *libsveltosv1beta1.Classifier {
+			return &libsveltosv1beta1.Classifier{
+				Name:       name,
+				Finalizers: finalizers,
+				Spec: libsveltosv1beta1.ClassifierSpec{
+					ClassifierLabels: []libsveltosv1beta1.ClassifierLabel{{Key: "sveltos-agent", Value: "present"}},
+				},
+			}
+		}
+
+		releaseFinalizers := func(object client.Object) {
+			DeferCleanup(func() {
+				if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(object), object); err != nil {
+					return
+				}
+				object.SetFinalizers(nil)
+				_ = k8sClient.Update(ctx, object)
+				_ = k8sClient.Delete(ctx, object)
+			})
+		}
+
+		It("removes the Sveltos finalizer from a SveltosCluster and keeps the others", func() {
+			cluster := &libsveltosv1beta1.SveltosCluster{
+				Name:       "release-sveltos-finalizer",
+				Namespace:  metav1.NamespaceDefault,
+				Finalizers: []string{libsveltosv1beta1.SveltosClusterFinalizer, otherFinalizer},
+			}
+			Expect(k8sClient.Create(ctx, cluster)).To(Succeed())
+			releaseFinalizers(cluster)
+
+			r := &ManagementReconciler{Client: k8sClient, APIReader: k8sClient}
+			Expect(r.releaseSveltosObjects(ctx)).To(Succeed())
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cluster), cluster)).To(Succeed())
+			Expect(cluster.Finalizers).To(ConsistOf(otherFinalizer))
+		})
+
+		It("removes every Sveltos finalizer from a Classifier and keeps the others", func() {
+			classifier := newClassifier("release-classifier-finalizers",
+				libsveltosv1beta1.ClassifierFinalizer, agentFinalizer, otherFinalizer)
+			Expect(k8sClient.Create(ctx, classifier)).To(Succeed())
+			releaseFinalizers(classifier)
+
+			r := &ManagementReconciler{Client: k8sClient, APIReader: k8sClient}
+			Expect(r.releaseSveltosObjects(ctx)).To(Succeed())
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(classifier), classifier)).To(Succeed())
+			Expect(classifier.Finalizers).To(ConsistOf(otherFinalizer))
+		})
+
+		It("lets a deleting SveltosCluster be removed", func() {
+			cluster := &libsveltosv1beta1.SveltosCluster{
+				Name:       "release-sveltos-deleting",
+				Namespace:  metav1.NamespaceDefault,
+				Finalizers: []string{libsveltosv1beta1.SveltosClusterFinalizer},
+			}
+			Expect(k8sClient.Create(ctx, cluster)).To(Succeed())
+
+			By("marking the SveltosCluster for deletion, the finalizer keeps it around")
+			Expect(k8sClient.Delete(ctx, cluster)).To(Succeed())
+			Eventually(func() bool {
+				g := &libsveltosv1beta1.SveltosCluster{}
+				return k8sClient.Get(ctx, client.ObjectKeyFromObject(cluster), g) == nil && !g.DeletionTimestamp.IsZero()
+			}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
+
+			r := &ManagementReconciler{Client: k8sClient, APIReader: k8sClient}
+			Expect(r.releaseSveltosObjects(ctx)).To(Succeed())
+
+			Eventually(func() bool {
+				return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(cluster), &libsveltosv1beta1.SveltosCluster{}))
+			}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
+		})
+
+		It("lets a deleting Classifier be removed, unblocking its CRD", func() {
+			classifier := newClassifier("release-classifier-deleting", libsveltosv1beta1.ClassifierFinalizer)
+			Expect(k8sClient.Create(ctx, classifier)).To(Succeed())
+
+			By("marking the Classifier for deletion, the finalizer keeps it around")
+			Expect(k8sClient.Delete(ctx, classifier)).To(Succeed())
+			Eventually(func() bool {
+				g := &libsveltosv1beta1.Classifier{}
+				return k8sClient.Get(ctx, client.ObjectKeyFromObject(classifier), g) == nil && !g.DeletionTimestamp.IsZero()
+			}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
+
+			r := &ManagementReconciler{Client: k8sClient, APIReader: k8sClient}
+			Expect(r.releaseSveltosObjects(ctx)).To(Succeed())
+
+			Eventually(func() bool {
+				return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(classifier), &libsveltosv1beta1.Classifier{}))
+			}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
+		})
+	})
+
 	Context("ensureCldRegistryCredSecret", func() {
 		const (
 			systemNamespace    = "kcm-system-cld-test"
@@ -864,5 +967,20 @@ func Test_boundedDNSName(t *testing.T) {
 			require.Equal(t, tt.want, got)
 			require.Empty(t, validationcontent.IsLabelValue(got))
 		})
+	}
+}
+
+func TestIsSveltosFinalizer(t *testing.T) {
+	for finalizer, expected := range map[string]bool{
+		"sveltoscluster.finalizer.projectsveltos.io": true,
+		"classifierfinalizer.projectsveltos.io":      true,
+		"sveltos-agent.projectsveltos.io/classifier": true,
+		"projectsveltos.io/owner":                    true,
+		"k0rdent.mirantis.com/management":            false,
+		"notprojectsveltos.io":                       false,
+		"projectsveltos.io.example.com/x":            false,
+		"":                                           false,
+	} {
+		require.Equalf(t, expected, isSveltosFinalizer(finalizer), "finalizer %q", finalizer)
 	}
 }
