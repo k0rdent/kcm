@@ -20,7 +20,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -34,10 +33,8 @@ const versionOwnershipSystemNamespace = "kcm-system"
 
 func serviceSetWithLaggingVersion() *kcmv1.ServiceSet {
 	return &kcmv1.ServiceSet{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "management-abcdef",
-			Namespace: versionOwnershipSystemNamespace,
-		},
+		Name:      "management-abcdef",
+		Namespace: versionOwnershipSystemNamespace,
 		Spec: kcmv1.ServiceSetSpec{
 			MultiClusterService: "kacs-mothership-auth-api",
 			Provider: kcmv1.StateManagementProviderConfig{

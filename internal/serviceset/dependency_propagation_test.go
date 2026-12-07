@@ -48,7 +48,7 @@ const (
 
 func depChainTemplate(name, version string) *kcmv1.ServiceTemplate {
 	return &kcmv1.ServiceTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: depChainSystemNamespace},
+		Name: name, Namespace: depChainSystemNamespace,
 		Spec: kcmv1.ServiceTemplateSpec{
 			Helm: &kcmv1.HelmSpec{ChartSpec: &sourcev1.HelmChartSpec{Chart: "chart", Version: version}},
 		},
@@ -62,7 +62,7 @@ func depChainTemplate(name, version string) *kcmv1.ServiceTemplate {
 
 func depChainMCS(catalogTemplate, authAPITemplate string) *kcmv1.MultiClusterService {
 	return &kcmv1.MultiClusterService{
-		ObjectMeta: metav1.ObjectMeta{Name: "kacs-mothership-auth-api"},
+		Name: "kacs-mothership-auth-api",
 		Spec: kcmv1.MultiClusterServiceSpec{
 			ServiceSpec: kcmv1.ServiceSpec{
 				Provider: kcmv1.StateManagementProviderConfig{
@@ -103,7 +103,7 @@ func newDepChainHarness(t *testing.T) *depChainHarness {
 
 	mcs := depChainMCS(catalogOld, authAPIOld)
 	provider := &kcmv1.StateManagementProvider{
-		ObjectMeta: metav1.ObjectMeta{Name: "ksm-projectsveltos"},
+		Name: "ksm-projectsveltos",
 		Spec: kcmv1.StateManagementProviderSpec{
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"adapter": "kcm"}},
 			Adapter: kcmv1.ResourceReference{
