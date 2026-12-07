@@ -31,6 +31,7 @@ import (
 	"github.com/projectsveltos/addon-controller/lib/clusterops"
 	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1056,6 +1057,7 @@ func fetchHelmArtifactsForVerifier(
 	cc *addoncontrollerv1beta1.ClusterConfiguration,
 	profileKind string,
 	profileName string,
+	profileCharts []addoncontrollerv1beta1.HelmChart,
 	err error,
 ) {
 	var profileObj client.Object
@@ -1066,9 +1068,9 @@ func fetchHelmArtifactsForVerifier(
 	}
 	if err := rgnClient.Get(ctx, client.ObjectKeyFromObject(serviceSet), profileObj); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil, nil, "", "", nil
+			return nil, nil, "", "", nil, nil
 		}
-		return nil, nil, "", "", fmt.Errorf("get sveltos profile %s: %w", client.ObjectKeyFromObject(serviceSet), err)
+		return nil, nil, "", "", nil, fmt.Errorf("get sveltos profile %s: %w", client.ObjectKeyFromObject(serviceSet), err)
 	}
 
 	var (
@@ -1081,14 +1083,16 @@ func fetchHelmArtifactsForVerifier(
 		profileKind = addoncontrollerv1beta1.ProfileKind
 		profileName = p.Name
 		profileUID = p.UID
+		profileCharts = p.Spec.HelmCharts
 	case *addoncontrollerv1beta1.ClusterProfile:
 		matchingRefs = p.Status.MatchingClusterRefs
 		profileKind = addoncontrollerv1beta1.ClusterProfileKind
 		profileName = p.Name
 		profileUID = p.UID
+		profileCharts = p.Spec.HelmCharts
 	}
 	if len(matchingRefs) == 0 {
-		return nil, nil, "", "", nil
+		return nil, nil, "", "", nil, nil
 	}
 
 	cluster := matchingRefs[0]
@@ -1100,7 +1104,7 @@ func fetchHelmArtifactsForVerifier(
 	summaryKey := client.ObjectKey{Name: summaryName, Namespace: cluster.Namespace}
 	if err := rgnClient.Get(ctx, summaryKey, summary); err != nil {
 		if !apierrors.IsNotFound(err) {
-			return nil, nil, "", "", fmt.Errorf("get ClusterSummary %s: %w", summaryKey, err)
+			return nil, nil, "", "", nil, fmt.Errorf("get ClusterSummary %s: %w", summaryKey, err)
 		}
 		summary = nil
 	}
@@ -1113,10 +1117,38 @@ func fetchHelmArtifactsForVerifier(
 
 	cc, err = findOwnedClusterConfiguration(ctx, rgnClient, cluster.Namespace, profileUID)
 	if err != nil {
-		return nil, nil, "", "", err
+		return nil, nil, "", "", nil, err
 	}
 
-	return summary, cc, profileKind, profileName, nil
+	return summary, cc, profileKind, profileName, profileCharts, nil
+}
+
+// releasesInSync returns the releases whose chart in the ClusterSummary spec
+// matches the Profile's: sveltos copies the Profile into the ClusterSummary
+// asynchronously, and until it has, the summary's status describes the
+// previous spec.
+func releasesInSync(
+	profileCharts []addoncontrollerv1beta1.HelmChart,
+	summary *addoncontrollerv1beta1.ClusterSummary,
+) map[client.ObjectKey]bool {
+	synced := make(map[client.ObjectKey]bool)
+	if summary == nil {
+		return synced
+	}
+
+	summaryCharts := make(map[client.ObjectKey]*addoncontrollerv1beta1.HelmChart, len(summary.Spec.ClusterProfileSpec.HelmCharts))
+	for i := range summary.Spec.ClusterProfileSpec.HelmCharts {
+		c := &summary.Spec.ClusterProfileSpec.HelmCharts[i]
+		summaryCharts[client.ObjectKey{Namespace: c.ReleaseNamespace, Name: c.ReleaseName}] = c
+	}
+
+	for i := range profileCharts {
+		key := client.ObjectKey{Namespace: profileCharts[i].ReleaseNamespace, Name: profileCharts[i].ReleaseName}
+		if c, ok := summaryCharts[key]; ok && equality.Semantic.DeepEqual(*c, profileCharts[i]) {
+			synced[key] = true
+		}
+	}
+	return synced
 }
 
 // clusterConfigCacheTTL bounds how long a found ClusterConfiguration
