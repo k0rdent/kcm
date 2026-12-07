@@ -813,8 +813,8 @@ k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab h1:pjQrNLaF//ytZtWwCAHtW+pqwSKjt
 k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab/go.mod h1:DdQ0BJxlQtuMlKDqdg7X5IMMQCXIk2b3d1/4M9OhUYo=
 kubevirt.io/api v1.10.0 h1:WX6esh3/ivhc1Jf+MVbnhiIblEklP75/L5xL3gPZq7E=
 kubevirt.io/api v1.10.0/go.mod h1:yY0isezwI9y4sWqAEuu2EXNHSTtGO2A+q4JjXWb+ufQ=
-kubevirt.io/containerized-data-importer-api v1.66.1 h1:30b6xBXJPilLZykUabDjU0wV7rINlPTV2jySlye1P38=
-kubevirt.io/containerized-data-importer-api v1.66.1/go.mod h1:NKj7UdbTzu08JsBGeu3WxSu6qPZ4+w673Ha7Z55JvlA=
+kubevirt.io/containerized-data-importer-api v1.67.0 h1:X3rK6q/+TaHHcyqudCwKfI+188Y1D96zQD+I4+QFlHE=
+kubevirt.io/containerized-data-importer-api v1.67.0/go.mod h1:3Zu5oDneZbUDugoFpR4YhlnRzgrYluOp1vz2o/KvC7s=
 kubevirt.io/controller-lifecycle-operator-sdk/api v0.2.4 h1:fZYvD3/Vnitfkx6IJxjLAk8ugnZQ7CXVYcRfkSKmuZY=
 kubevirt.io/controller-lifecycle-operator-sdk/api v0.2.4/go.mod h1:018lASpFYBsYN6XwmA2TIrPCx6e0gviTd/ZNtSitKgc=
 oras.land/oras-go/v2 v2.7.0 h1:0bXRBBSqYgPSjZRrhJbT71Rb465c+rdlft2xdQPxLtQ=
