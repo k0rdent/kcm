@@ -369,12 +369,13 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 	}
 
 	// Fingerprint inputs from sveltos's view.
-	summary, cc, profileKind, profileName, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	summary, cc, profileKind, profileName, profileCharts, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
 	if err != nil {
 		mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions)
 		return false, fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	serviceHashes := serviceHashesFromArtifacts(summary, cc, profileKind, profileName)
+	inSync := releasesInSync(profileCharts, summary)
 
 	childClient, err := getChildClient(ctx, r.Client, rgnClient, serviceSet)
 	if err != nil {
@@ -426,6 +427,7 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 			continue
 		}
 
+		sveltosDeployed := s.State == kcmv1.ServiceStateDeployed
 		newState := s.State
 		var newConds []metav1.Condition
 		switch {
@@ -463,7 +465,14 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		// only when BOTH sveltos and the verifier confirm Deployed AND
 		// the fingerprint has actually advanced: the strongest agreement
 		// we can express with the signals sveltos exposes.
-		if newState == kcmv1.ServiceStateDeployed && currentHash != "" && currentHash != s.LastDeployedHash {
+		//
+		// A spec version whose rendered release is identical to the deployed
+		// one (e.g. only the ServiceTemplate was renamed) never moves the hash,
+		// so it is stamped once sveltos, caught up with the Profile, confirms
+		// Deployed; otherwise its dependents stay held forever (KSM-207).
+		if newState == kcmv1.ServiceStateDeployed && currentHash != "" &&
+			(currentHash != s.LastDeployedHash ||
+				sveltosDeployed && inSync[serviceKey] && s.Version != specVersions[serviceKey]) {
 			s.LastDeployedHash = currentHash
 			s.Version = specVersions[serviceKey]
 		}
