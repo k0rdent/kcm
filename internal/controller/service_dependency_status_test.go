@@ -32,7 +32,7 @@ const heldTestNS = "k0rdent-apis"
 
 func heldTestMCS(services ...kcmv1.Service) *kcmv1.MultiClusterService {
 	return &kcmv1.MultiClusterService{
-		ObjectMeta: metav1.ObjectMeta{Name: "kacs-mothership-auth-api", Generation: 6},
+		Name: "kacs-mothership-auth-api", Generation: 6,
 		Spec: kcmv1.MultiClusterServiceSpec{
 			ServiceSpec: kcmv1.ServiceSpec{Services: services},
 		},
@@ -41,8 +41,8 @@ func heldTestMCS(services ...kcmv1.Service) *kcmv1.MultiClusterService {
 
 func heldTestServiceSet(cluster string, services ...kcmv1.ServiceWithValues) kcmv1.ServiceSet {
 	return kcmv1.ServiceSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "management-" + cluster, Namespace: "kcm-system"},
-		Spec:       kcmv1.ServiceSetSpec{Cluster: cluster, Services: services},
+		Name: "management-" + cluster, Namespace: "kcm-system",
+		Spec: kcmv1.ServiceSetSpec{Cluster: cluster, Services: services},
 	}
 }
 
@@ -288,7 +288,7 @@ func Test_setServiceDependencyReadyCondition_ClusterDeployment(t *testing.T) {
 	t.Parallel()
 
 	cd := &kcmv1.ClusterDeployment{
-		ObjectMeta: metav1.ObjectMeta{Name: "cd", Namespace: "ns", Generation: 4},
+		Name: "cd", Namespace: "ns", Generation: 4,
 		Spec: kcmv1.ClusterDeploymentSpec{
 			ServiceSpec: kcmv1.ServiceSpec{Services: []kcmv1.Service{
 				{Name: "a", Namespace: heldTestNS, Template: "cat-1.1.0"},
