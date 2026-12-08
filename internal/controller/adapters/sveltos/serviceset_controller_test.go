@@ -1523,6 +1523,20 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			svc := serviceSet.Status.Services[0]
 			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until sveltos has the current spec")
 		})
+
+		It("Case F: does NOT stamp an unchanged hash while the previous release is still deployed", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Both specs ask for the new chart, but the ClusterConfiguration
+			// still records the old one: the Deployed verdict is stale.
+			setHelmCharts("2.0.0", "2.0.0")
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until the new release is deployed")
+		})
 	})
 })
 

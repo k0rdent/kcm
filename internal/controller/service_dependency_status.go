@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,48 +27,29 @@ import (
 	"github.com/K0rdent/kcm/internal/serviceset"
 )
 
-// heldService describes a service declared on a MultiClusterService or a
-// ClusterDeployment whose desired ServiceTemplate has not been propagated into an
-// owned ServiceSet yet.
+// heldService is a declared service whose desired spec has not reached an owned ServiceSet.
 type heldService struct {
 	key client.ObjectKey
-	// want is the template the owning object asks for.
+	// want is the desired template.
 	want string
-	// got is the template currently in the ServiceSet spec, empty when the service
-	// is not present in the spec at all (never added, or dropped while locked).
+	// got is the template in the ServiceSet spec, empty when absent.
 	got string
-	// clusters counts the target clusters holding this service back.
+	// staleConfig marks a matching template with outdated values or Helm settings.
+	staleConfig bool
+	// clusters counts the ServiceSets holding it back.
 	clusters int
 }
 
-// maxHeldServicesListed bounds how many held services the ServiceDependencyReady message
-// names individually. The full set is recoverable by diffing the owning object's spec
-// against the owned ServiceSets; the condition only has to make the hold discoverable.
+// maxHeldServicesListed bounds how many held services the message names.
 const maxHeldServicesListed = 3
 
-// maxHeldServicesMessageBytes bounds the rendered message. Service, namespace and template
-// names are each up to 253 bytes, so even a handful of named entries can grow large, and
-// this string is persisted on the owning object's status.
+// maxHeldServicesMessageBytes bounds the message persisted on the owner's status.
 const maxHeldServicesMessageBytes = 1024
 
-// setServiceDependencyReadyCondition updates the ServiceDependencyReady condition, which
-// reports whether every service declared on the owning object has reached the ServiceSets
-// it owns.
-//
-// serviceset.FilterServiceDependencies deliberately holds a service back while a service it
-// dependsOn is not yet deployed at its own desired version, carrying the previously deployed
-// template over into the new ServiceSet spec. That is correct during a rollout, but until this
-// condition existed it was entirely unobservable: the owned ServiceSet keeps reporting Deployed
-// because the held services really are deployed - just at their old templates - so the
-// services-ready conditions stay satisfied and the owning object kept reporting Ready=True at
-// the current observedGeneration while quietly running a spec the user replaced. A hold that
-// never resolves then looks identical to a converged deployment (KSM-207). Reporting it as a
-// condition also flips Ready to False for as long as it lasts, via UpdateReadyCondition.
-//
-// Note this is scoped to propagation into existing ServiceSets. A target cluster with no
-// ServiceSet at all is covered by the caller's own readiness condition and, on the
-// MultiClusterService path, by MultiClusterServiceDependencyReady when an upstream
-// MultiClusterService is what blocks its creation.
+// setServiceDependencyReadyCondition sets ServiceDependencyReady: False while
+// FilterServiceDependencies holds any declared service at its previous spec in an
+// owned ServiceSet. Without it a hold that never resolves looks converged (KSM-207).
+// Missing ServiceSets are reported by the caller's other conditions.
 func setServiceDependencyReadyCondition(
 	conditions *[]metav1.Condition,
 	generation int64,
@@ -90,14 +72,11 @@ func setServiceDependencyReadyCondition(
 	apimeta.SetStatusCondition(conditions, c)
 }
 
-// heldServices returns the services whose desired template has not reached at least one of the
-// owned ServiceSets, in declaration order, along with the number of services that were expected
-// to propagate at all.
-//
-// Services marked Disable are excluded: serviceset.ServicesToDeploy never emits them, so their
-// absence from the ServiceSet spec is intentional rather than a hold.
+// heldServices returns, in declaration order, the services not yet propagated to every
+// owned ServiceSet, and the number of services expected to propagate.
+// Disabled services are never emitted, so they are skipped.
 func heldServices(desiredServices []kcmv1.Service, serviceSets []kcmv1.ServiceSet) (_ []heldService, desired int) {
-	wanted := make(map[client.ObjectKey]string, len(desiredServices))
+	wanted := make(map[client.ObjectKey]kcmv1.Service, len(desiredServices))
 	order := make([]client.ObjectKey, 0, len(desiredServices))
 	for _, svc := range desiredServices {
 		if svc.Disable {
@@ -107,7 +86,7 @@ func heldServices(desiredServices []kcmv1.Service, serviceSets []kcmv1.ServiceSe
 		if _, seen := wanted[key]; !seen {
 			order = append(order, key)
 		}
-		wanted[key] = svc.Template
+		wanted[key] = svc
 	}
 	if len(wanted) == 0 {
 		return nil, 0
@@ -115,26 +94,27 @@ func heldServices(desiredServices []kcmv1.Service, serviceSets []kcmv1.ServiceSe
 
 	held := make(map[client.ObjectKey]*heldService, len(wanted))
 	for _, ss := range serviceSets {
-		// A ServiceSet being deleted is on its way out; its spec is not a propagation target.
 		if !ss.DeletionTimestamp.IsZero() {
 			continue
 		}
 
-		deployed := make(map[client.ObjectKey]string, len(ss.Spec.Services))
+		deployed := make(map[client.ObjectKey]kcmv1.ServiceWithValues, len(ss.Spec.Services))
 		for _, svc := range ss.Spec.Services {
-			deployed[serviceset.ServiceKey(svc.Namespace, svc.Name)] = svc.Template
+			deployed[serviceset.ServiceKey(svc.Namespace, svc.Name)] = svc
 		}
 
 		for key, want := range wanted {
 			got, present := deployed[key]
-			if present && got == want {
+			staleConfig := present && got.Template == want.Template && !sameConfig(got, want)
+			if present && got.Template == want.Template && !staleConfig {
 				continue
 			}
 			h, ok := held[key]
 			if !ok {
-				h = &heldService{key: key, want: want, got: got}
+				h = &heldService{key: key, want: want.Template, got: got.Template}
 				held[key] = h
 			}
+			h.staleConfig = h.staleConfig || staleConfig
 			h.clusters++
 		}
 	}
@@ -151,6 +131,15 @@ func heldServices(desiredServices []kcmv1.Service, serviceSets []kcmv1.ServiceSe
 	return result, len(wanted)
 }
 
+// sameConfig reports whether got carries want's values and Helm settings; a held
+// service keeps its stored ones (BuildServicesList).
+func sameConfig(got kcmv1.ServiceWithValues, want kcmv1.Service) bool {
+	return got.Values == want.Values &&
+		equality.Semantic.DeepEqual(got.ValuesFrom, want.ValuesFrom) &&
+		equality.Semantic.DeepEqual(got.HelmOptions, want.HelmOptions) &&
+		got.HelmAction == want.HelmAction
+}
+
 // heldServicesMessage renders held into a message bounded to maxHeldServicesMessageBytes.
 func heldServicesMessage(held []heldService, desired int) string {
 	listed := min(len(held), maxHeldServicesListed)
@@ -161,6 +150,9 @@ func heldServicesMessage(held []heldService, desired int) string {
 			got = "<not present>"
 		}
 		part := fmt.Sprintf("%s/%s has %s, wants %s", h.key.Namespace, h.key.Name, got, h.want)
+		if h.staleConfig {
+			part = fmt.Sprintf("%s/%s has outdated values or Helm settings at %s", h.key.Namespace, h.key.Name, h.want)
+		}
 		if h.clusters > 1 {
 			part += fmt.Sprintf(" (on %d clusters)", h.clusters)
 		}
