@@ -42,7 +42,7 @@ require (
 	k8s.io/kubectl v0.37.3
 	kubevirt.io/api v1.10.0
 	kubevirt.io/containerized-data-importer-api v1.67.0
-	sigs.k8s.io/cluster-api v1.14.4
+	sigs.k8s.io/cluster-api v1.14.5
 	sigs.k8s.io/cluster-api-ipam-provider-in-cluster v1.1.0
 	sigs.k8s.io/cluster-api-operator v0.30.1
 	sigs.k8s.io/cluster-api/api v1.14.4
@@ -186,7 +186,7 @@ require (
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/tools v0.52.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20260819154853-08b0e4226688 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
