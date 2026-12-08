@@ -437,15 +437,9 @@ func countJoinedErrors(err error) int {
 	return n
 }
 
-// filterCurrentlyMatchingServiceSets narrows serviceSets to the ones whose target cluster
-// currently matches the selector (or the self-management ServiceSet when SelfManagement is on).
-//
-// With KeepServicesOnSelectorMismatch=true the listed ServiceSets include ones we intentionally
-// preserved on clusters that no longer match; those should not be counted in ClusterInReadyState
-// (numerator) nor surfaced in `.status.matchingClusters`, both of which are defined as scoped to
-// currently-matching clusters. The preserved ServiceSets still exist on cluster and continue
-// running their services — they're just not reflected in MCS status until their cluster matches
-// again.
+// filterCurrentlyMatchingServiceSets keeps the ServiceSets whose cluster currently matches the
+// selector (or the self-management one). ServiceSets preserved by KeepServicesOnSelectorMismatch
+// keep running but are left out of the MCS status until their cluster matches again.
 func filterCurrentlyMatchingServiceSets(
 	mcs *kcmv1.MultiClusterService,
 	serviceSets []kcmv1.ServiceSet,

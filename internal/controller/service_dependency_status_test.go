@@ -81,6 +81,17 @@ func Test_heldServices(t *testing.T) {
 			},
 			wantDesired: 3,
 		},
+		// A held service keeps its stored values, not just its template.
+		"values-only change held at the stored values": {
+			mcs: heldTestMCS(kcmv1.Service{Name: "a", Namespace: heldTestNS, Template: "cat-1.1.0", Values: "image:\n  tag: v2"}),
+			serviceSets: []kcmv1.ServiceSet{heldTestServiceSet("", kcmv1.ServiceWithValues{
+				Name: "a", Namespace: heldTestNS, Template: "cat-1.1.0", Values: "image:\n  tag: v1",
+			})},
+			wantHeld: []heldService{
+				{key: client.ObjectKey{Namespace: heldTestNS, Name: "a"}, want: "cat-1.1.0", got: "cat-1.1.0", staleConfig: true, clusters: 1},
+			},
+			wantDesired: 1,
+		},
 		"service not present in the ServiceSet spec at all": {
 			mcs: heldTestMCS(svc("a", "cat-1.1.0"), svc("b", "auth-1.1.0")),
 			serviceSets: []kcmv1.ServiceSet{
@@ -188,6 +199,15 @@ func Test_heldServicesMessage(t *testing.T) {
 
 		msg := heldServicesMessage([]heldService{held("b", "auth-1.1.0", "", 1)}, 2)
 		assert.Contains(t, msg, "k0rdent-apis/b has <not present>, wants auth-1.1.0")
+	})
+
+	t.Run("stale values at the desired template are called out", func(t *testing.T) {
+		t.Parallel()
+
+		h := held("b", "auth-1.1.0", "auth-1.1.0", 1)
+		h.staleConfig = true
+		msg := heldServicesMessage([]heldService{h}, 2)
+		assert.Contains(t, msg, "k0rdent-apis/b has outdated values or Helm settings at auth-1.1.0")
 	})
 
 	t.Run("multi-cluster holds report the cluster count", func(t *testing.T) {

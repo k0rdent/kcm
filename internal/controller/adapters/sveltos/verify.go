@@ -27,6 +27,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/ext"
+	"github.com/Masterminds/semver/v3"
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/projectsveltos/addon-controller/lib/clusterops"
 	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
@@ -1061,16 +1062,18 @@ func fetchHelmArtifactsForVerifier(
 	err error,
 ) {
 	var profileObj client.Object
+	profileKey := client.ObjectKeyFromObject(serviceSet)
 	if serviceSet.Spec.Provider.SelfManagement {
 		profileObj = new(addoncontrollerv1beta1.ClusterProfile)
+		profileKey.Namespace = "" // cluster-scoped
 	} else {
 		profileObj = new(addoncontrollerv1beta1.Profile)
 	}
-	if err := rgnClient.Get(ctx, client.ObjectKeyFromObject(serviceSet), profileObj); err != nil {
+	if err := rgnClient.Get(ctx, profileKey, profileObj); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil, "", "", nil, nil
 		}
-		return nil, nil, "", "", nil, fmt.Errorf("get sveltos profile %s: %w", client.ObjectKeyFromObject(serviceSet), err)
+		return nil, nil, "", "", nil, fmt.Errorf("get sveltos profile %s: %w", profileKey, err)
 	}
 
 	var (
@@ -1123,17 +1126,19 @@ func fetchHelmArtifactsForVerifier(
 	return summary, cc, profileKind, profileName, profileCharts, nil
 }
 
-// releasesInSync returns the releases whose chart in the ClusterSummary spec
-// matches the Profile's: sveltos copies the Profile into the ClusterSummary
-// asynchronously, and until it has, the summary's status describes the
-// previous spec.
-func releasesInSync(
+// releasesAtDesired returns the releases sveltos has deployed as the Profile
+// asks: the ClusterSummary spec carries the Profile's chart (sveltos copies it
+// asynchronously) and the deployed chart version matches it.
+// Values-only changes are not observable here.
+func releasesAtDesired(
 	profileCharts []addoncontrollerv1beta1.HelmChart,
 	summary *addoncontrollerv1beta1.ClusterSummary,
+	cc *addoncontrollerv1beta1.ClusterConfiguration,
+	profileKind, profileName string,
 ) map[client.ObjectKey]bool {
-	synced := make(map[client.ObjectKey]bool)
+	result := make(map[client.ObjectKey]bool)
 	if summary == nil {
-		return synced
+		return result
 	}
 
 	summaryCharts := make(map[client.ObjectKey]*addoncontrollerv1beta1.HelmChart, len(summary.Spec.ClusterProfileSpec.HelmCharts))
@@ -1141,14 +1146,30 @@ func releasesInSync(
 		c := &summary.Spec.ClusterProfileSpec.HelmCharts[i]
 		summaryCharts[client.ObjectKey{Namespace: c.ReleaseNamespace, Name: c.ReleaseName}] = c
 	}
+	deployed := deployedCharts(cc, profileKind, profileName)
 
 	for i := range profileCharts {
-		key := client.ObjectKey{Namespace: profileCharts[i].ReleaseNamespace, Name: profileCharts[i].ReleaseName}
-		if c, ok := summaryCharts[key]; ok && equality.Semantic.DeepEqual(*c, profileCharts[i]) {
-			synced[key] = true
+		want := &profileCharts[i]
+		key := client.ObjectKey{Namespace: want.ReleaseNamespace, Name: want.ReleaseName}
+		if c, ok := summaryCharts[key]; !ok || !equality.Semantic.DeepEqual(*c, *want) {
+			continue
 		}
+		// Flux-sourced charts carry no version to compare.
+		if want.ChartVersion != "" && (deployed[key] == nil || !sameVersion(deployed[key].ChartVersion, want.ChartVersion)) {
+			continue
+		}
+		result[key] = true
 	}
-	return synced
+	return result
+}
+
+func sameVersion(a, b string) bool {
+	va, errA := semver.NewVersion(a)
+	vb, errB := semver.NewVersion(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return va.Equal(vb)
 }
 
 // clusterConfigCacheTTL bounds how long a found ClusterConfiguration
@@ -1277,10 +1298,35 @@ func serviceHashesFromArtifacts(
 		return hashes
 	}
 
-	// Locate this profile's section inside the ClusterConfiguration.
+	chartByKey := deployedCharts(cc, profileKind, profileName)
+
+	for i := range summary.Status.HelmReleaseSummaries {
+		rs := &summary.Status.HelmReleaseSummaries[i]
+		key := client.ObjectKey{Namespace: rs.ReleaseNamespace, Name: rs.ReleaseName}
+		chart, ok := chartByKey[key]
+		if !ok {
+			continue
+		}
+		if h := computeServiceHash(rs, chart); h != "" {
+			hashes[key] = h
+		}
+	}
+
+	return hashes
+}
+
+// deployedCharts indexes the Helm charts sveltos recorded as deployed for the
+// profile, by (releaseNamespace, releaseName).
+func deployedCharts(
+	cc *addoncontrollerv1beta1.ClusterConfiguration,
+	profileKind, profileName string,
+) map[client.ObjectKey]*addoncontrollerv1beta1.Chart {
+	if cc == nil {
+		return nil
+	}
 	idx, err := addoncontrollerv1beta1.GetClusterConfigurationSectionIndex(cc, profileKind, profileName)
 	if err != nil {
-		return hashes
+		return nil
 	}
 
 	var features []addoncontrollerv1beta1.Feature
@@ -1298,25 +1344,11 @@ func serviceHashesFromArtifacts(
 		}
 	}
 
-	// Index by (releaseNamespace, releaseName) for cross-source lookup.
 	chartByKey := make(map[client.ObjectKey]*addoncontrollerv1beta1.Chart, len(charts))
 	for i := range charts {
 		chartByKey[client.ObjectKey{Namespace: charts[i].Namespace, Name: charts[i].ReleaseName}] = &charts[i]
 	}
-
-	for i := range summary.Status.HelmReleaseSummaries {
-		rs := &summary.Status.HelmReleaseSummaries[i]
-		key := client.ObjectKey{Namespace: rs.ReleaseNamespace, Name: rs.ReleaseName}
-		chart, ok := chartByKey[key]
-		if !ok {
-			continue
-		}
-		if h := computeServiceHash(rs, chart); h != "" {
-			hashes[key] = h
-		}
-	}
-
-	return hashes
+	return chartByKey
 }
 
 // computeServiceHash produces a stable hex-sha256 fingerprint covering

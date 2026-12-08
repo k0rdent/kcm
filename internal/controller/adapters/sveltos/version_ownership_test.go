@@ -18,9 +18,15 @@ import (
 	"testing"
 	"time"
 
+	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
+	"github.com/projectsveltos/addon-controller/lib/clusterops"
+	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -62,40 +68,112 @@ func serviceSetWithLaggingVersion() *kcmv1.ServiceSet {
 	}
 }
 
-// KSM-207 regression. Status.Version on the Helm path is verifier-owned, but the
-// verifier does not run when no health rules are configured. Before the fix that
-// left Status.Version pinned at the last confirmed value forever, which
-// permanently closes the dependency gate in serviceset.FilterServiceDependencies
-// and silently freezes every dependent service at its old template.
-func Test_verifyServiceStates_NoRules_KeepsVersionLive(t *testing.T) {
-	t.Parallel()
-
-	scheme := runtime.NewScheme()
-	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(kcmv1.AddToScheme(scheme))
-
-	serviceSet := serviceSetWithLaggingVersion()
-
-	// No health-rule ConfigMaps exist, so rulesFromConfigMaps returns an empty
-	// rule set and the verifier has no independent opinion to offer.
-	mgmtClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(serviceSet).Build()
-	r := &ServiceSetReconciler{
-		Client:          mgmtClient,
-		SystemNamespace: versionOwnershipSystemNamespace,
-		timeFunc:        time.Now,
-		requeueInterval: time.Minute,
+// laggingSveltosArtifacts returns the ClusterProfile, ClusterSummary and
+// ClusterConfiguration for serviceSetWithLaggingVersion, with the Profile asking
+// for wantChart and the release deployed at deployedChart.
+func laggingSveltosArtifacts(serviceSet *kcmv1.ServiceSet, uid types.UID, wantChart, deployedChart string) []client.Object {
+	const clusterNS = "mgmt"
+	svc := serviceSet.Spec.Services[0]
+	chart := addoncontrollerv1beta1.HelmChart{
+		RepositoryURL:    "oci://example.com/charts",
+		RepositoryName:   "auth-api",
+		ChartName:        "auth-api",
+		ChartVersion:     wantChart,
+		ReleaseName:      svc.Name,
+		ReleaseNamespace: svc.Namespace,
 	}
 
-	pendingStamp, err := r.verifyServiceStates(t.Context(), mgmtClient, serviceSet)
-	require.NoError(t, err)
-	assert.False(t, pendingStamp)
+	profile := &addoncontrollerv1beta1.ClusterProfile{
+		ObjectMeta: metav1.ObjectMeta{Name: serviceSet.Name, UID: uid},
+		Spec:       addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
+		Status: addoncontrollerv1beta1.Status{MatchingClusterRefs: []corev1.ObjectReference{{
+			APIVersion: libsveltosv1beta1.GroupVersion.String(),
+			Kind:       libsveltosv1beta1.SveltosClusterKind,
+			Name:       "mgmt",
+			Namespace:  clusterNS,
+		}}},
+	}
+	summary := &addoncontrollerv1beta1.ClusterSummary{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      clusterops.GetClusterSummaryName(addoncontrollerv1beta1.ClusterProfileKind, serviceSet.Name, "mgmt", true),
+			Namespace: clusterNS,
+		},
+		Spec: addoncontrollerv1beta1.ClusterSummarySpec{
+			ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
+		},
+	}
+	cc := &addoncontrollerv1beta1.ClusterConfiguration{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "cc",
+			Namespace:       clusterNS,
+			OwnerReferences: []metav1.OwnerReference{{UID: uid, Kind: addoncontrollerv1beta1.ClusterProfileKind, Name: serviceSet.Name}},
+		},
+		Status: addoncontrollerv1beta1.ClusterConfigurationStatus{
+			ClusterProfileResources: []addoncontrollerv1beta1.ClusterProfileResource{{
+				ClusterProfileName: serviceSet.Name,
+				Features: []addoncontrollerv1beta1.Feature{{
+					FeatureID: libsveltosv1beta1.FeatureHelm,
+					Charts: []addoncontrollerv1beta1.Chart{{
+						RepoURL:      chart.RepositoryURL,
+						ReleaseName:  svc.Name,
+						Namespace:    svc.Namespace,
+						ChartVersion: deployedChart,
+					}},
+				}},
+			}},
+		},
+	}
+	return []client.Object{profile, summary, cc}
+}
 
-	require.Len(t, serviceSet.Status.Services, 1)
-	got := serviceSet.Status.Services[0]
-	assert.Equal(t, "1.1.0-rc.1", got.Version,
-		"with no health rules the verifier must fall back to the sveltos verdict and let Status.Version track spec; "+
-			"leaving it pinned permanently closes the dependsOn gate (KSM-207)")
-	assert.Equal(t, kcmv1.ServiceStateDeployed, got.State, "the fallback must not change the sveltos-reported state")
+// KSM-207: with no health rules the verifier renders no verdict, so the
+// fallback must keep Status.Version moving, but only once the desired
+// release is deployed.
+func Test_verifyServiceStates_NoRules(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		deployedChart string
+		wantVersion   string
+	}{
+		"desired release deployed: version tracks spec": {
+			deployedChart: "1.1.0", wantVersion: "1.1.0-rc.1",
+		},
+		"previous release still deployed: version is kept": {
+			deployedChart: "1.0.0", wantVersion: "1.0.0",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			scheme := runtime.NewScheme()
+			utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+			utilruntime.Must(kcmv1.AddToScheme(scheme))
+			utilruntime.Must(addoncontrollerv1beta1.AddToScheme(scheme))
+
+			serviceSet := serviceSetWithLaggingVersion()
+			objs := append([]client.Object{serviceSet},
+				laggingSveltosArtifacts(serviceSet, types.UID("uid-"+tc.deployedChart), "1.1.0", tc.deployedChart)...)
+			mgmtClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+			r := &ServiceSetReconciler{
+				Client:          mgmtClient,
+				SystemNamespace: versionOwnershipSystemNamespace,
+				timeFunc:        time.Now,
+				requeueInterval: time.Minute,
+			}
+
+			pendingStamp, err := r.verifyServiceStates(t.Context(), mgmtClient, serviceSet)
+			require.NoError(t, err)
+			assert.False(t, pendingStamp)
+
+			require.Len(t, serviceSet.Status.Services, 1)
+			got := serviceSet.Status.Services[0]
+			assert.Equal(t, tc.wantVersion, got.Version)
+			assert.Equal(t, kcmv1.ServiceStateDeployed, got.State, "the fallback must not change the sveltos-reported state")
+		})
+	}
 }
 
 func Test_mirrorSpecVersionsForDeployedHelm(t *testing.T) {
@@ -105,9 +183,20 @@ func Test_mirrorSpecVersionsForDeployedHelm(t *testing.T) {
 
 	tests := map[string]struct {
 		state       kcmv1.ServiceState
+		notDesired  bool
 		wantVersion string
 		wantChanged bool
 	}{
+		"helm service Deployed at a previous release keeps its version": {
+			state: kcmv1.ServiceState{
+				Name: "svc", Namespace: "ns",
+				Type: kcmv1.ServiceTypeHelm, State: kcmv1.ServiceStateDeployed,
+				Version: "1.0.0",
+			},
+			notDesired:  true,
+			wantVersion: "1.0.0",
+			wantChanged: false,
+		},
 		"helm service reported Deployed is advanced to the spec version": {
 			state: kcmv1.ServiceState{
 				Name: "svc", Namespace: "ns",
@@ -174,7 +263,9 @@ func Test_mirrorSpecVersionsForDeployedHelm(t *testing.T) {
 				{Namespace: "ns", Name: "svc"}: specVersion,
 			}
 
-			changed := mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions)
+			atDesired := map[client.ObjectKey]bool{{Namespace: "ns", Name: "svc"}: !tc.notDesired}
+
+			changed := mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired)
 			assert.Equal(t, tc.wantChanged, changed)
 
 			got := serviceSet.Status.Services[0].Version
@@ -198,7 +289,7 @@ func Test_mirrorSpecVersionsForDeployedHelm_UnknownService(t *testing.T) {
 
 	changed := mirrorSpecVersionsForDeployedHelm(serviceSet, map[client.ObjectKey]string{
 		{Namespace: "ns", Name: "some-other-svc"}: "2.0.0",
-	})
+	}, map[client.ObjectKey]bool{{Namespace: "ns", Name: "some-other-svc"}: true})
 
 	assert.False(t, changed)
 	assert.Equal(t, "1.0.0", serviceSet.Status.Services[0].Version)
