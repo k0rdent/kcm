@@ -84,8 +84,8 @@ func laggingSveltosArtifacts(serviceSet *kcmv1.ServiceSet, uid types.UID, wantCh
 	}
 
 	profile := &addoncontrollerv1beta1.ClusterProfile{
-		ObjectMeta: metav1.ObjectMeta{Name: serviceSet.Name, UID: uid},
-		Spec:       addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
+		Name: serviceSet.Name, UID: uid,
+		Spec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
 		Status: addoncontrollerv1beta1.Status{MatchingClusterRefs: []corev1.ObjectReference{{
 			APIVersion: libsveltosv1beta1.GroupVersion.String(),
 			Kind:       libsveltosv1beta1.SveltosClusterKind,
@@ -94,20 +94,16 @@ func laggingSveltosArtifacts(serviceSet *kcmv1.ServiceSet, uid types.UID, wantCh
 		}}},
 	}
 	summary := &addoncontrollerv1beta1.ClusterSummary{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      clusterops.GetClusterSummaryName(addoncontrollerv1beta1.ClusterProfileKind, serviceSet.Name, "mgmt", true),
-			Namespace: clusterNS,
-		},
+		Name:      clusterops.GetClusterSummaryName(addoncontrollerv1beta1.ClusterProfileKind, serviceSet.Name, "mgmt", true),
+		Namespace: clusterNS,
 		Spec: addoncontrollerv1beta1.ClusterSummarySpec{
 			ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
 		},
 	}
 	cc := &addoncontrollerv1beta1.ClusterConfiguration{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "cc",
-			Namespace:       clusterNS,
-			OwnerReferences: []metav1.OwnerReference{{UID: uid, Kind: addoncontrollerv1beta1.ClusterProfileKind, Name: serviceSet.Name}},
-		},
+		Name:            "cc",
+		Namespace:       clusterNS,
+		OwnerReferences: []metav1.OwnerReference{{UID: uid, Kind: addoncontrollerv1beta1.ClusterProfileKind, Name: serviceSet.Name}},
 		Status: addoncontrollerv1beta1.ClusterConfigurationStatus{
 			ClusterProfileResources: []addoncontrollerv1beta1.ClusterProfileResource{{
 				ClusterProfileName: serviceSet.Name,
