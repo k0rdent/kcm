@@ -30,7 +30,7 @@ import (
 // heldService is a declared service whose desired spec has not reached an owned ServiceSet.
 type heldService struct {
 	key client.ObjectKey
-	// want is the desired template.
+	// want is the desired template, with the version when only that differs.
 	want string
 	// got is the template in the ServiceSet spec, empty when absent.
 	got string
@@ -105,13 +105,20 @@ func heldServices(desiredServices []kcmv1.Service, serviceSets []kcmv1.ServiceSe
 
 		for key, want := range wanted {
 			got, present := deployed[key]
-			staleConfig := present && got.Template == want.Template && !sameConfig(got, want)
-			if present && got.Template == want.Template && !staleConfig {
+			sameTemplate := present && got.Template == want.Template
+			// An omitted version is resolved later and is not a mismatch.
+			staleVersion := sameTemplate && want.Version != "" && got.Version != want.Version
+			staleConfig := sameTemplate && !staleVersion && !sameConfig(got, want)
+			if sameTemplate && !staleVersion && !staleConfig {
 				continue
 			}
 			h, ok := held[key]
 			if !ok {
 				h = &heldService{key: key, want: want.Template, got: got.Template}
+				if staleVersion {
+					h.want += "@" + want.Version
+					h.got += "@" + got.Version
+				}
 				held[key] = h
 			}
 			h.staleConfig = h.staleConfig || staleConfig

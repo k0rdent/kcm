@@ -92,6 +92,23 @@ func Test_heldServices(t *testing.T) {
 			},
 			wantDesired: 1,
 		},
+		"version-only change held at the stored version": {
+			mcs: heldTestMCS(kcmv1.Service{Name: "a", Namespace: heldTestNS, Template: "cat", Version: "2.0.0"}),
+			serviceSets: []kcmv1.ServiceSet{heldTestServiceSet("", kcmv1.ServiceWithValues{
+				Name: "a", Namespace: heldTestNS, Template: "cat", Version: "1.0.0",
+			})},
+			wantHeld: []heldService{
+				{key: client.ObjectKey{Namespace: heldTestNS, Name: "a"}, want: "cat@2.0.0", got: "cat@1.0.0", clusters: 1},
+			},
+			wantDesired: 1,
+		},
+		"an omitted version is not a mismatch": {
+			mcs: heldTestMCS(svc("a", "cat")),
+			serviceSets: []kcmv1.ServiceSet{heldTestServiceSet("", kcmv1.ServiceWithValues{
+				Name: "a", Namespace: heldTestNS, Template: "cat", Version: "1.0.0",
+			})},
+			wantDesired: 1,
+		},
 		"service not present in the ServiceSet spec at all": {
 			mcs: heldTestMCS(svc("a", "cat-1.1.0"), svc("b", "auth-1.1.0")),
 			serviceSets: []kcmv1.ServiceSet{

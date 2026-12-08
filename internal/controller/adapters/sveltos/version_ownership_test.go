@@ -315,3 +315,77 @@ func Test_fillNotDeployedServices_CarriesVersionFromSpec(t *testing.T) {
 	require.NotNil(t, got.Version, "Version must be carried over from spec, not left nil")
 	assert.Equal(t, "1.2.3", got.Version)
 }
+
+func Test_releasesAtDesired(t *testing.T) {
+	t.Parallel()
+
+	const (
+		profileName = "p"
+		repo        = "oci://example.com/charts"
+		fluxRepo    = "helmchart://kcm-system/svc-1-0-0/charts/svc"
+	)
+	key := client.ObjectKey{Namespace: "ns", Name: "svc"}
+
+	desired := func(url, version string) addoncontrollerv1beta1.HelmChart {
+		return addoncontrollerv1beta1.HelmChart{
+			RepositoryURL: url, ChartName: "svc", ChartVersion: version,
+			ReleaseName: key.Name, ReleaseNamespace: key.Namespace,
+		}
+	}
+	clusterConfig := func(url, version string) *addoncontrollerv1beta1.ClusterConfiguration {
+		return &addoncontrollerv1beta1.ClusterConfiguration{
+			Status: addoncontrollerv1beta1.ClusterConfigurationStatus{
+				ProfileResources: []addoncontrollerv1beta1.ProfileResource{{
+					ProfileName: profileName,
+					Features: []addoncontrollerv1beta1.Feature{{
+						FeatureID: libsveltosv1beta1.FeatureHelm,
+						Charts: []addoncontrollerv1beta1.Chart{{
+							RepoURL: url, ReleaseName: key.Name, Namespace: key.Namespace, ChartVersion: version,
+						}},
+					}},
+				}},
+			},
+		}
+	}
+
+	tests := map[string]struct {
+		want     addoncontrollerv1beta1.HelmChart
+		deployed *addoncontrollerv1beta1.ClusterConfiguration
+		expected bool
+	}{
+		"deployed as desired": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), expected: true,
+		},
+		"older version still deployed": {
+			want: desired(repo, "2.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+		},
+		"same version from the previous repository": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig("oci://old.example.com/charts", "1.0.0"),
+		},
+		"build metadata differs": {
+			want: desired(repo, "1.0.0+new"), deployed: clusterConfig(repo, "1.0.0+old"),
+		},
+		"flux chart deployed from the desired source": {
+			want: desired(fluxRepo, ""), deployed: clusterConfig(fluxRepo, "1.0.0"), expected: true,
+		},
+		"flux chart still deployed from the previous source": {
+			want: desired(fluxRepo, ""), deployed: clusterConfig("helmchart://kcm-system/svc-0-9-0/charts/svc", "0.9.0"),
+		},
+		"nothing recorded as deployed": {
+			want: desired(fluxRepo, ""),
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			summary := &addoncontrollerv1beta1.ClusterSummary{Spec: addoncontrollerv1beta1.ClusterSummarySpec{
+				ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{tc.want}},
+			}}
+			got := releasesAtDesired([]addoncontrollerv1beta1.HelmChart{tc.want}, summary, tc.deployed,
+				addoncontrollerv1beta1.ProfileKind, profileName)
+			assert.Equal(t, tc.expected, got[key])
+		})
+	}
+}
