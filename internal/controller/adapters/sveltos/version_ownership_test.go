@@ -99,6 +99,9 @@ func laggingSveltosArtifacts(serviceSet *kcmv1.ServiceSet, uid types.UID, wantCh
 		Spec: addoncontrollerv1beta1.ClusterSummarySpec{
 			ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{chart}},
 		},
+		Status: addoncontrollerv1beta1.ClusterSummaryStatus{HelmReleaseSummaries: []addoncontrollerv1beta1.HelmChartSummary{{
+			ReleaseName: svc.Name, ReleaseNamespace: svc.Namespace, ChartName: chart.ChartName,
+		}}},
 	}
 	cc := &addoncontrollerv1beta1.ClusterConfiguration{
 		Name:            "cc",
@@ -322,7 +325,7 @@ func Test_releasesAtDesired(t *testing.T) {
 	const (
 		profileName = "p"
 		repo        = "oci://example.com/charts"
-		fluxRepo    = "helmchart://kcm-system/svc-1-0-0/charts/svc"
+		fluxRepo    = "ocirepository://kcm-system/svc-1-0-0/charts/svc"
 	)
 	key := client.ObjectKey{Namespace: "ns", Name: "svc"}
 
@@ -349,10 +352,17 @@ func Test_releasesAtDesired(t *testing.T) {
 	}
 
 	tests := map[string]struct {
-		want     addoncontrollerv1beta1.HelmChart
-		deployed *addoncontrollerv1beta1.ClusterConfiguration
-		expected bool
+		want        addoncontrollerv1beta1.HelmChart
+		deployed    *addoncontrollerv1beta1.ClusterConfiguration
+		appliedName *string
+		expected    bool
 	}{
+		"other chart at the same repository and version still applied": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), appliedName: new("repo/other"),
+		},
+		"new chart not applied yet": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), appliedName: new(""),
+		},
 		"deployed as desired": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), expected: true,
 		},
@@ -365,11 +375,12 @@ func Test_releasesAtDesired(t *testing.T) {
 		"build metadata differs": {
 			want: desired(repo, "1.0.0+new"), deployed: clusterConfig(repo, "1.0.0+old"),
 		},
+		// Sveltos records no chart name for Flux sources.
 		"flux chart deployed from the desired source": {
-			want: desired(fluxRepo, ""), deployed: clusterConfig(fluxRepo, "1.0.0"), expected: true,
+			want: desired(fluxRepo, ""), deployed: clusterConfig(fluxRepo, "1.0.0"), appliedName: new(""), expected: true,
 		},
 		"flux chart still deployed from the previous source": {
-			want: desired(fluxRepo, ""), deployed: clusterConfig("helmchart://kcm-system/svc-0-9-0/charts/svc", "0.9.0"),
+			want: desired(fluxRepo, ""), deployed: clusterConfig("ocirepository://kcm-system/svc-0-9-0/charts/svc", "0.9.0"),
 		},
 		"nothing recorded as deployed": {
 			want: desired(fluxRepo, ""),
@@ -380,9 +391,18 @@ func Test_releasesAtDesired(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			summary := &addoncontrollerv1beta1.ClusterSummary{Spec: addoncontrollerv1beta1.ClusterSummarySpec{
-				ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{tc.want}},
-			}}
+			applied := tc.want.ChartName
+			if tc.appliedName != nil {
+				applied = *tc.appliedName
+			}
+			summary := &addoncontrollerv1beta1.ClusterSummary{
+				Spec: addoncontrollerv1beta1.ClusterSummarySpec{
+					ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{tc.want}},
+				},
+				Status: addoncontrollerv1beta1.ClusterSummaryStatus{HelmReleaseSummaries: []addoncontrollerv1beta1.HelmChartSummary{{
+					ReleaseName: key.Name, ReleaseNamespace: key.Namespace, ChartName: applied,
+				}}},
+			}
 			got := releasesAtDesired([]addoncontrollerv1beta1.HelmChart{tc.want}, summary, tc.deployed,
 				addoncontrollerv1beta1.ProfileKind, profileName)
 			assert.Equal(t, tc.expected, got[key])

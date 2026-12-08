@@ -1128,8 +1128,8 @@ func fetchHelmArtifactsForVerifier(
 
 // releasesAtDesired returns the releases sveltos has deployed as the Profile
 // asks: the ClusterSummary spec carries the Profile's chart (sveltos copies it
-// asynchronously) and the deployed chart comes from the same source, at the
-// same version when one is set. Values-only changes are not observable here.
+// asynchronously) and the deployed chart comes from the same source, with the
+// same name and version when set. Values-only changes are not observable here.
 func releasesAtDesired(
 	profileCharts []addoncontrollerv1beta1.HelmChart,
 	summary *addoncontrollerv1beta1.ClusterSummary,
@@ -1147,6 +1147,12 @@ func releasesAtDesired(
 		summaryCharts[client.ObjectKey{Namespace: c.ReleaseNamespace, Name: c.ReleaseName}] = c
 	}
 	deployed := deployedCharts(cc, profileKind, profileName)
+	// Sveltos records ChartName only on a successful apply.
+	appliedNames := make(map[client.ObjectKey]string, len(summary.Status.HelmReleaseSummaries))
+	for i := range summary.Status.HelmReleaseSummaries {
+		rs := &summary.Status.HelmReleaseSummaries[i]
+		appliedNames[client.ObjectKey{Namespace: rs.ReleaseNamespace, Name: rs.ReleaseName}] = rs.ChartName
+	}
 
 	for i := range profileCharts {
 		want := &profileCharts[i]
@@ -1158,13 +1164,24 @@ func releasesAtDesired(
 		if got == nil || got.RepoURL != want.RepositoryURL {
 			continue
 		}
-		// Flux-sourced charts carry no version to compare.
+		// Flux sources are identified by the URL alone; sveltos records no name for them.
+		if !isFluxSourceURL(want.RepositoryURL) && appliedNames[key] != want.ChartName {
+			continue
+		}
 		if want.ChartVersion != "" && !sameVersion(got.ChartVersion, want.ChartVersion) {
 			continue
 		}
 		result[key] = true
 	}
 	return result
+}
+
+// isFluxSourceURL mirrors sveltos's isReferencingFluxSource.
+func isFluxSourceURL(url string) bool {
+	url = strings.ToLower(url)
+	return strings.HasPrefix(url, "gitrepository://") ||
+		strings.HasPrefix(url, "ocirepository://") ||
+		strings.HasPrefix(url, "bucket://")
 }
 
 func sameVersion(a, b string) bool {

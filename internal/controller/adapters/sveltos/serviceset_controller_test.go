@@ -1313,6 +1313,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						ReleaseNamespace: releaseNs,
 						Status:           addoncontrollerv1beta1.HelmChartStatusManaging,
 						ValuesHash:       valuesHash,
+						ChartName:        releaseName,
 					},
 				}
 				Expect(cl.Status().Update(ctx, summary)).To(Succeed())
