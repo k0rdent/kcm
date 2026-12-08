@@ -1128,8 +1128,8 @@ func fetchHelmArtifactsForVerifier(
 
 // releasesAtDesired returns the releases sveltos has deployed as the Profile
 // asks: the ClusterSummary spec carries the Profile's chart (sveltos copies it
-// asynchronously) and the deployed chart version matches it.
-// Values-only changes are not observable here.
+// asynchronously) and the deployed chart comes from the same source, at the
+// same version when one is set. Values-only changes are not observable here.
 func releasesAtDesired(
 	profileCharts []addoncontrollerv1beta1.HelmChart,
 	summary *addoncontrollerv1beta1.ClusterSummary,
@@ -1154,8 +1154,12 @@ func releasesAtDesired(
 		if c, ok := summaryCharts[key]; !ok || !equality.Semantic.DeepEqual(*c, *want) {
 			continue
 		}
+		got := deployed[key]
+		if got == nil || got.RepoURL != want.RepositoryURL {
+			continue
+		}
 		// Flux-sourced charts carry no version to compare.
-		if want.ChartVersion != "" && (deployed[key] == nil || !sameVersion(deployed[key].ChartVersion, want.ChartVersion)) {
+		if want.ChartVersion != "" && !sameVersion(got.ChartVersion, want.ChartVersion) {
 			continue
 		}
 		result[key] = true
@@ -1169,7 +1173,8 @@ func sameVersion(a, b string) bool {
 	if errA != nil || errB != nil {
 		return a == b
 	}
-	return va.Equal(vb)
+	// Equal ignores build metadata, which can tell artifacts apart.
+	return va.Equal(vb) && va.Metadata() == vb.Metadata()
 }
 
 // clusterConfigCacheTTL bounds how long a found ClusterConfiguration
