@@ -104,6 +104,12 @@ func (r *MultiClusterServiceReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, nil
 	}
 
+	// ahead of everything in reconcileUpdate that can hold back the rollout of the services;
+	// the deferred updateStatus above persists the ServicesPaused condition it sets
+	if err := r.syncServicesReconciliation(ctx, mcs); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return r.reconcileUpdate(ctx, mcs)
 }
 
@@ -740,6 +746,27 @@ func (r *MultiClusterServiceReconciler) SetupWithManager(mgr ctrl.Manager) error
 	}
 
 	return managedController.Complete(r)
+}
+
+// syncServicesReconciliation sets the reconciliation of services of the MultiClusterService on
+// all its existing ServiceSets, including the ones blocked by a dependency and the ones kept
+// on clusters that no longer match, and the ServicesPaused condition of the MultiClusterService
+// from them, whether or not the services themselves can be rolled out. Unlike for
+// ClusterInReadyState, the ServiceSets kept on clusters that no longer match count: their
+// services are still deployed, and can still be paused.
+func (r *MultiClusterServiceReconciler) syncServicesReconciliation(ctx context.Context, mcs *kcmv1.MultiClusterService) error {
+	serviceSets := new(kcmv1.ServiceSetList)
+	if err := r.Client.List(ctx, serviceSets, client.MatchingFields{kcmv1.ServiceSetMultiClusterServiceIndexKey: mcs.Name}); err != nil {
+		return fmt.Errorf("failed to list ServiceSets for MultiClusterService %s: %w", mcs.Name, err)
+	}
+
+	var errs error
+	for i := range serviceSets.Items {
+		errs = errors.Join(errs, serviceset.SyncReconciliation(ctx, r.Client, &serviceSets.Items[i], mcs.Spec.ServiceSpec.Reconciliation))
+	}
+
+	serviceset.SetServicesPausedCondition(&mcs.Status.Conditions, serviceSets.Items, mcs.Generation)
+	return errs
 }
 
 // createOrUpdateServiceSet creates or updates the ServiceSet for the provided mcs and cd (cd is
