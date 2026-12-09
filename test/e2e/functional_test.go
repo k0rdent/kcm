@@ -24,6 +24,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
+	"github.com/projectsveltos/addon-controller/lib/clusterops"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
@@ -219,32 +222,55 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 
 			waitForServiceDeployments(ctx, kc, crclient.ObjectKeyFromObject(sd), sd.Spec.ServiceSpec.Services, nil)
 
-			serviceSet := &kcmv1.ServiceSet{
-				Name:      sd.Name,
-				Namespace: sd.Namespace,
-			}
-			Expect(kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(serviceSet), serviceSet)).NotTo(HaveOccurred(), "failed to fetch ServiceSet")
+			serviceSetKey := crclient.ObjectKeyFromObject(sd)
+			serviceSet := &kcmv1.ServiceSet{}
+			Expect(kc.CrClient.Get(ctx, serviceSetKey, serviceSet)).NotTo(HaveOccurred(), "failed to fetch ServiceSet")
 			Expect(serviceSet.Spec.Services).To(HaveLen(1))
+			priorHashes := serviceDeployedHashes(ctx, kc, serviceSetKey, sd.Spec.ServiceSpec.Services)
 
-			serviceSet.SetAnnotations(map[string]string{
-				kcmv1.ServiceSetPausedAnnotation: "true",
-			})
-			Expect(kc.CrClient.Update(ctx, serviceSet)).NotTo(HaveOccurred(), "failed to update ServiceSet")
+			By("Pausing the services of the ClusterDeployment")
+			setClusterDeploymentServicesReconciliation(ctx, sd, kcmv1.ServicesReconciliationPaused)
+			Eventually(func() error {
+				return checkServicesReconciliation(ctx, sd, kcmv1.ServicesReconciliationPaused)
+			}, 5*time.Minute, 10*time.Second).Should(Succeed())
+
+			By("Updating the service while paused")
 			updateClusterDeploymentTemplate(ctx, sd, nginxVersions[2])
-
-			Eventually(ctx, func() error {
-				profile := addoncontrollerv1beta1.Profile{}
-				Expect(kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(serviceSet), &profile)).NotTo(HaveOccurred())
-				_, ok := profile.Annotations[addoncontrollerv1beta1.ProfilePausedAnnotation]
-				Expect(ok).To(BeTrue())
+			Eventually(func() error {
+				ss := &kcmv1.ServiceSet{}
+				if err := kc.CrClient.Get(ctx, serviceSetKey, ss); err != nil {
+					return err
+				}
+				for _, svc := range ss.Spec.Services {
+					if svc.Name == nginxServiceName && !strings.HasSuffix(svc.Template, strings.ReplaceAll(nginxVersions[2], ".", "-")) {
+						return fmt.Errorf("ServiceSet %s does not carry the updated template yet: %s", serviceSetKey, svc.Template)
+					}
+				}
 				return nil
-			}, 30*time.Minute, 10*time.Second).Should(Succeed())
+			}, 5*time.Minute, 10*time.Second).Should(Succeed(), "spec changes must still reach the paused ServiceSet")
 
-			Eventually(ctx, func() error {
-				Expect(kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(serviceSet), serviceSet)).NotTo(HaveOccurred())
-				serviceSet.SetAnnotations(map[string]string{})
-				return kc.CrClient.Update(ctx, serviceSet)
-			}, 30*time.Minute, 10*time.Second).Should(Succeed())
+			Consistently(func() error {
+				if err := checkServicesReconciliation(ctx, sd, kcmv1.ServicesReconciliationPaused); err != nil {
+					return err
+				}
+				ss := &kcmv1.ServiceSet{}
+				if err := kc.CrClient.Get(ctx, serviceSetKey, ss); err != nil {
+					return err
+				}
+				for _, svc := range ss.Status.Services {
+					if prior, ok := priorHashes[svc.Name]; ok && svc.LastDeployedHash != prior {
+						return fmt.Errorf("service %s was redeployed while paused: hash %q, was %q", svc.Name, svc.LastDeployedHash, prior)
+					}
+				}
+				return nil
+			}, 3*time.Minute, 15*time.Second).Should(Succeed(), "nothing must be rolled out while paused")
+
+			By("Resuming the services of the ClusterDeployment")
+			setClusterDeploymentServicesReconciliation(ctx, sd, kcmv1.ServicesReconciliationActive)
+			Eventually(func() error {
+				return checkServicesReconciliation(ctx, sd, kcmv1.ServicesReconciliationActive)
+			}, 5*time.Minute, 10*time.Second).Should(Succeed())
+			waitForServiceDeployments(ctx, kc, serviceSetKey, sd.Spec.ServiceSpec.Services, priorHashes)
 
 			Expect(clusterDeleteFunc()).Error().NotTo(HaveOccurred(), "failed to delete cluster")
 			clusterDeleteFunc = nil
@@ -467,6 +493,65 @@ func updateClusterDeploymentTemplate(ctx context.Context, sd *kcmv1.ClusterDeplo
 		}
 		return err
 	}, 1*time.Minute, 10*time.Second).Should(Succeed())
+}
+
+// setClusterDeploymentServicesReconciliation sets the reconciliation of the services of the given ClusterDeployment.
+func setClusterDeploymentServicesReconciliation(ctx context.Context, cd *kcmv1.ClusterDeployment, reconciliation kcmv1.ServicesReconciliation) {
+	GinkgoHelper()
+	Eventually(func() error {
+		if err := kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(cd), cd); err != nil {
+			return err
+		}
+		cd.Spec.ServiceSpec.Reconciliation = reconciliation
+		return kc.CrClient.Update(ctx, cd)
+	}, 1*time.Minute, 10*time.Second).Should(Succeed())
+}
+
+// checkServicesReconciliation checks that the services of the given ClusterDeployment are
+// paused, or active, at every level: the ServiceSet, its sveltos Profile and ClusterSummaries,
+// and the ClusterDeployment itself.
+func checkServicesReconciliation(ctx context.Context, cd *kcmv1.ClusterDeployment, want kcmv1.ServicesReconciliation) error {
+	key := crclient.ObjectKeyFromObject(cd)
+	paused := want == kcmv1.ServicesReconciliationPaused
+
+	serviceSet := &kcmv1.ServiceSet{}
+	if err := kc.CrClient.Get(ctx, key, serviceSet); err != nil {
+		return err
+	}
+	if apimeta.IsStatusConditionTrue(serviceSet.Status.Conditions, kcmv1.PausedCondition) != paused {
+		return fmt.Errorf("ServiceSet %s: Paused condition is not %t", key, paused)
+	}
+
+	profile := &addoncontrollerv1beta1.Profile{}
+	if err := kc.CrClient.Get(ctx, key, profile); err != nil {
+		return err
+	}
+	if _, ok := profile.Annotations[addoncontrollerv1beta1.ProfilePausedAnnotation]; ok != paused {
+		return fmt.Errorf("Profile %s: paused annotation present is %t, expected %t", key, ok, paused)
+	}
+
+	summaries := &addoncontrollerv1beta1.ClusterSummaryList{}
+	if err := kc.CrClient.List(ctx, summaries, crclient.InNamespace(key.Namespace),
+		crclient.MatchingLabels{clusterops.ProfileLabelName: key.Name}); err != nil {
+		return err
+	}
+	if len(summaries.Items) == 0 {
+		return fmt.Errorf("no ClusterSummary found for Profile %s", key)
+	}
+	for _, summary := range summaries.Items {
+		if _, ok := summary.Annotations[clusterapiv1.PausedAnnotation]; ok != paused {
+			return fmt.Errorf("ClusterSummary %s: paused annotation present is %t, expected %t", crclient.ObjectKeyFromObject(&summary), ok, paused)
+		}
+	}
+
+	current := &kcmv1.ClusterDeployment{}
+	if err := kc.CrClient.Get(ctx, key, current); err != nil {
+		return err
+	}
+	if apimeta.IsStatusConditionTrue(current.Status.Conditions, kcmv1.ServicesPausedCondition) != paused {
+		return fmt.Errorf("ClusterDeployment %s: ServicesPaused condition is not %t", key, paused)
+	}
+	return nil
 }
 
 // updateClusterDeploymentLabel sets the given label value on the given ClusterDeployment.

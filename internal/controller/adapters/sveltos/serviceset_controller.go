@@ -165,8 +165,11 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	clone := serviceSet.DeepCopy()
+	paused := serviceset.IsPaused(serviceSet)
 	defer func() {
-		if err == nil {
+		// While paused the profile is not built, and the services' status is
+		// left as it was when the pause took effect (see pauseServices).
+		if err == nil && !paused {
 			// fillNotDeployedServices relies on the service type having
 			// already been resolved for every service reachable from spec,
 			// which only holds once the profile was built successfully.
@@ -211,6 +214,16 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
+	if paused {
+		// Nothing is rolled out while paused: the Profile is left as it is,
+		// and so are the services' status. Collecting it would report as
+		// confirmed the versions the spec has moved on to in the meantime
+		// (Kustomize and Resource services mirror the spec version, and Helm
+		// ones get it stamped from the spec), unlocking dependent services
+		// and upgrade chains for versions that were never deployed.
+		return ctrl.Result{}, r.pauseServices(ctx, rgnClient, serviceSet)
+	}
+
 	// first we'll ensure the profile exists and up-to-date
 	if err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetProfileCondition)
@@ -244,6 +257,12 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 		return ctrl.Result{}, err
 	}
+	// ensureProfile has unpaused the Profile, if it was paused; the
+	// ClusterSummaries need to be resumed on top of that.
+	if err = r.resumeServices(ctx, rgnClient, serviceSet); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	// then we'll collect the statuses of the services
 	if err := r.collectServiceStatuses(ctx, rgnClient, serviceSet); err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetStatusesCollectedCondition)
@@ -546,6 +565,14 @@ func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient cl
 			}
 		}
 
+		// Likewise for the ClusterSummaries paused along with the Profile: sveltos does
+		// not finalize a paused ClusterSummary, and the Profile waits for them to go.
+		// TODO(https://github.com/projectsveltos/addon-controller/issues/2152): remove
+		// once sveltos pauses the ClusterSummaries of a paused Profile itself.
+		if err = resumeTerminatingClusterSummaries(ctx, rgnClient, profile); err != nil {
+			return ctrl.Result{}, err
+		}
+
 		l.V(1).Info("Waiting for Profile to be deleted", "profile", profile.GetName())
 		return ctrl.Result{RequeueAfter: r.requeueInterval}, nil
 	}
@@ -793,12 +820,16 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 	return nil
 }
 
+// handlePauseAnnotations makes the sveltos paused annotation of the given Profile match
+// whether the ServiceSet is paused, returning true if it changed. The Reconcile only gets
+// to write the Profile when the ServiceSet is not paused, so in practice this unpauses
+// it, in the same update that writes the spec held back while it was paused.
 func handlePauseAnnotations(profile *metav1.ObjectMeta, serviceSet *kcmv1.ServiceSet) (annoUpdated bool) {
 	profileAnnotations := profile.GetAnnotations()
 	if profileAnnotations == nil {
 		profileAnnotations = make(map[string]string)
 	}
-	_, internalPaused := serviceSet.GetAnnotations()[kcmv1.ServiceSetPausedAnnotation]
+	internalPaused := serviceset.IsPaused(serviceSet)
 	_, externalPaused := profileAnnotations[addoncontrollerv1beta1.ProfilePausedAnnotation]
 
 	if internalPaused == externalPaused {

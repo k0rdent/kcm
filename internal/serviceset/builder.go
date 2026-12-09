@@ -91,9 +91,13 @@ func (b *Builder) Build() (*kcmv1.ServiceSet, error) {
 	b.ServiceSet.Spec = kcmv1.ServiceSetSpec{Services: b.ServicesToDeploy}
 	if b.ClusterDeployment != nil {
 		b.ServiceSet.Spec.Cluster = b.ClusterDeployment.Name
+		b.ServiceSet.Spec.Reconciliation = b.ClusterDeployment.Spec.ServiceSpec.Reconciliation
 		providerConfig, err = StateManagementProviderConfigFromServiceSpec(b.ClusterDeployment.Spec.ServiceSpec)
 	}
+	// the ServiceSet of a MultiClusterService carries the services of the
+	// MultiClusterService only, so its own spec decides whether they are paused
 	if b.MultiClusterService != nil {
+		b.ServiceSet.Spec.Reconciliation = b.MultiClusterService.Spec.ServiceSpec.Reconciliation
 		providerConfig, err = StateManagementProviderConfigFromServiceSpec(b.MultiClusterService.Spec.ServiceSpec)
 		b.ServiceSet.Spec.MultiClusterService = b.MultiClusterService.Name
 	}

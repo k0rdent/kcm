@@ -95,6 +95,15 @@ const (
 	ServiceSetCollectServiceStatusesSuccessEvent = "ServiceSetCollectServiceStatusesSuccess"
 	// ServiceSetCollectServiceStatusesFailedEvent indicates the event for services status collection failed
 	ServiceSetCollectServiceStatusesFailedEvent = "ServiceSetCollectServiceStatusesFailed"
+	// ServiceSetPausedEvent indicates the event for the reconciliation of services being paused
+	ServiceSetPausedEvent = "ServiceSetPaused"
+	// ServiceSetResumedEvent indicates the event for the reconciliation of services being resumed
+	ServiceSetResumedEvent = "ServiceSetResumed"
+
+	// ServiceSetPausedMessage is the message of the Paused condition of a paused ServiceSet
+	ServiceSetPausedMessage = "Reconciliation of services is paused"
+	// ServiceSetNotPausedMessage is the message of the Paused condition of a ServiceSet that is not paused
+	ServiceSetNotPausedMessage = "Reconciliation of services is active"
 
 	ServiceSetReconcileEventAction              = "Reconcile"
 	ServiceSetEnsureProfileEventAction          = "EnsureProfile"
@@ -107,6 +116,10 @@ const (
 	// ServiceSetIsBeingDeletedEvent indicates the event for services set being deleted.
 	ServiceSetIsBeingDeletedEvent = "ServiceSetIsBeingDeleted"
 
+	// ServiceSetPausedAnnotation pauses the reconciliation of the services of a single ServiceSet
+	// when present, whatever its value, the same way .spec.reconciliation set to Paused does.
+	// Unlike the field, which is set from the owning ClusterDeployment or MultiClusterService,
+	// the annotation is never overwritten by KCM, but it is lost if the ServiceSet is recreated.
 	ServiceSetPausedAnnotation = "k0rdent.mirantis.com/service-set-paused"
 )
 
@@ -134,6 +147,13 @@ type ServiceSetSpec struct {
 
 	// provider is the definition of the provider to use to deploy services defined in the ServiceSet.
 	Provider StateManagementProviderConfig `json:"provider,omitempty,omitzero"`
+	// +optional
+
+	// reconciliation controls whether the services of the ServiceSet are reconciled.
+	// It is set from the ClusterDeployment or MultiClusterService the ServiceSet belongs to.
+	// To pause a single ServiceSet, set the k0rdent.mirantis.com/service-set-paused
+	// annotation on it instead: the field is overwritten from the owning object.
+	Reconciliation ServicesReconciliation `json:"reconciliation,omitempty"`
 	// +listType=atomic
 	// +optional
 	// +kubebuilder:validation:MinItems=0

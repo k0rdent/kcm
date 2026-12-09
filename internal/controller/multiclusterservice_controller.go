@@ -272,6 +272,7 @@ func (r *MultiClusterServiceReconciler) reconcileUpdate(ctx context.Context, mcs
 	}
 
 	r.setClustersCondition(ctx, mcs, totalMatchingClusters, currentlyMatchingServiceSets, blocked)
+	serviceset.SetServicesPausedCondition(&mcs.Status.Conditions, currentlyMatchingServiceSets, mcs.Generation)
 	r.setDependencyReadyCondition(mcs, blocked, dependencyCheckErrs)
 
 	// setMatchingClusters must run even when errs is non-nil. A single reconcile can both hit a

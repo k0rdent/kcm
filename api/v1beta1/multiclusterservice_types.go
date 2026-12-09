@@ -46,6 +46,11 @@ const (
 	// The format is "<ready-num>/<total-num>", e.g. "2/3" where 2 services of total 3 are ready.
 	ServicesInReadyStateCondition = "ServicesInReadyState"
 
+	// ServicesPausedCondition is set to True while the reconciliation of services is paused
+	// for any of the ServiceSets of a ClusterDeployment or MultiClusterService, and is
+	// removed once none of them is paused.
+	ServicesPausedCondition = "ServicesPaused"
+
 	// ClusterInReadyStateCondition shows the number of clusters that are ready.
 	// A Cluster is ready if corresponding ClusterDeployment is ready.
 	// The format is "<ready-num>/<total-num>", e.g. "2/3" where 2 clusters of total 3 are ready.
@@ -273,6 +278,17 @@ type ServiceSpec struct {
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	SyncMode string `json:"syncMode,omitempty"`
+	// +optional
+
+	// reconciliation controls whether the services defined in this spec are reconciled.
+	// Active, the default when unset, reconciles them as usual.
+	// Paused stops every ServiceSet created for this spec from rolling out any change:
+	// services already deployed keep running untouched, changes made to the services
+	// while paused are held back and applied once reconciliation is set back to Active,
+	// and the status of the services stays as it was when the pause took effect.
+	// Pausing does not prevent deletion: deleting the object or a ServiceSet still
+	// removes the services it deployed.
+	Reconciliation ServicesReconciliation `json:"reconciliation,omitempty"`
 
 	// +listType=map
 	// +listMapKey=name
@@ -354,6 +370,18 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	ContinueOnError bool `json:"continueOnError,omitempty"`
 }
+
+// +kubebuilder:validation:Enum=Active;Paused
+
+// ServicesReconciliation defines whether services are reconciled.
+type ServicesReconciliation string
+
+const (
+	// ServicesReconciliationActive reconciles services as usual.
+	ServicesReconciliationActive ServicesReconciliation = "Active"
+	// ServicesReconciliationPaused pauses the reconciliation of services.
+	ServicesReconciliationPaused ServicesReconciliation = "Paused"
+)
 
 // +kubebuilder:validation:MinProperties=0
 

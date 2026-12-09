@@ -1941,6 +1941,8 @@ func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, cluste
 
 	// we'll update cd status to show no of deployed services
 	r.setServicesCondition(cd, serviceSetList.Items)
+	// and whether the reconciliation of any of them is paused
+	serviceset.SetServicesPausedCondition(&cd.Status.Conditions, serviceSetList.Items, cd.Generation)
 	return err
 }
 
