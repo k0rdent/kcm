@@ -15,12 +15,16 @@
 package serviceset
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 )
@@ -80,6 +84,20 @@ func TestSetServicesPausedCondition(t *testing.T) {
 		assert.Equal(t, "Reconciliation of services is paused for ServiceSets: ns/a, ns/b", cond.Message)
 	})
 
+	t.Run("bounds the number of ServiceSets listed", func(t *testing.T) {
+		serviceSets := make([]kcmv1.ServiceSet, 0, 25)
+		for i := range 25 {
+			serviceSets = append(serviceSets, serviceSet(fmt.Sprintf("ss-%02d", i), true, false))
+		}
+		var conditions []metav1.Condition
+		require.True(t, SetServicesPausedCondition(&conditions, serviceSets, 1))
+
+		cond := apimeta.FindStatusCondition(conditions, kcmv1.ServicesPausedCondition)
+		require.NotNil(t, cond)
+		assert.Equal(t, "Reconciliation of services is paused for 25 ServiceSets: "+
+			"ns/ss-00, ns/ss-01, ns/ss-02, ns/ss-03, ns/ss-04, ns/ss-05, ns/ss-06, ns/ss-07, ns/ss-08, ns/ss-09 and 15 more", cond.Message)
+	})
+
 	t.Run("removes the condition once none is paused", func(t *testing.T) {
 		conditions := []metav1.Condition{{Type: kcmv1.ServicesPausedCondition, Status: metav1.ConditionTrue}}
 		changed := SetServicesPausedCondition(&conditions, []kcmv1.ServiceSet{serviceSet("a", false, false)}, 1)
@@ -127,5 +145,55 @@ func TestBuilderReconciliation(t *testing.T) {
 		ss, err := NewBuilder(cd, existing, selector).Build()
 		require.NoError(t, err)
 		assert.Contains(t, ss.Annotations, kcmv1.ServiceSetPausedAnnotation)
+	})
+}
+
+func TestSyncReconciliation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcmv1.AddToScheme(scheme))
+
+	newServiceSet := func(name string, reconciliation kcmv1.ServicesReconciliation, finalizers ...string) *kcmv1.ServiceSet {
+		return &kcmv1.ServiceSet{
+			Name:       name,
+			Namespace:  "ns",
+			Finalizers: finalizers,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:        "cd",
+				Reconciliation: reconciliation,
+				Services:       []kcmv1.ServiceWithValues{{Name: "svc", Namespace: "ns", Template: "tpl"}},
+			},
+		}
+	}
+	get := func(t *testing.T, c client.Client, name string) *kcmv1.ServiceSet {
+		t.Helper()
+		ss := &kcmv1.ServiceSet{}
+		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "ns", Name: name}, ss))
+		return ss
+	}
+
+	t.Run("sets only the reconciliation", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(newServiceSet("a", "")).Build()
+		require.NoError(t, SyncReconciliation(t.Context(), c, get(t, c, "a"), kcmv1.ServicesReconciliationPaused))
+
+		got := get(t, c, "a")
+		assert.Equal(t, kcmv1.ServicesReconciliationPaused, got.Spec.Reconciliation)
+		assert.Equal(t, newServiceSet("a", "").Spec.Services, got.Spec.Services)
+
+		require.NoError(t, SyncReconciliation(t.Context(), c, got, kcmv1.ServicesReconciliationActive))
+		assert.Equal(t, kcmv1.ServicesReconciliationActive, get(t, c, "a").Spec.Reconciliation)
+	})
+
+	t.Run("does not write when already in sync", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(newServiceSet("a", kcmv1.ServicesReconciliationPaused)).Build()
+		ss := get(t, c, "a")
+		require.NoError(t, SyncReconciliation(t.Context(), c, ss, kcmv1.ServicesReconciliationPaused))
+		assert.Equal(t, ss.ResourceVersion, get(t, c, "a").ResourceVersion)
+	})
+
+	t.Run("leaves a ServiceSet being deleted alone", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(newServiceSet("a", "", "test/hold")).Build()
+		require.NoError(t, c.Delete(t.Context(), get(t, c, "a")))
+		require.NoError(t, SyncReconciliation(t.Context(), c, get(t, c, "a"), kcmv1.ServicesReconciliationPaused))
+		assert.Empty(t, get(t, c, "a").Spec.Reconciliation)
 	})
 }

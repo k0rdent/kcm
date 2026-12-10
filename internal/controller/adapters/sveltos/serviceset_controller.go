@@ -225,7 +225,8 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// first we'll ensure the profile exists and up-to-date
-	if err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
+	var profileUnpaused bool
+	if profileUnpaused, err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		conditionNewState := apimeta.FindStatusCondition(serviceSet.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		// we'll emit ServiceSetEnsureProfileFailedEvent warning
@@ -259,7 +260,7 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	// ensureProfile has unpaused the Profile, if it was paused; the
 	// ClusterSummaries need to be resumed on top of that.
-	if err = r.resumeServices(ctx, rgnClient, serviceSet); err != nil {
+	if err = r.resumeServices(ctx, rgnClient, serviceSet, profileUnpaused); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -667,8 +668,9 @@ func (r *ServiceSetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 // ensureProfile ensures that a [github.com/projectsveltos/addon-controller/api/v1beta1.Profile]
-// object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet].
-func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
+// object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet]. It reports
+// whether it removed the sveltos paused annotation from an existing Profile.
+func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (unpaused bool, _ error) {
 	start := time.Now()
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Ensuring ProjectSveltos Profile")
@@ -709,26 +711,28 @@ func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient clie
 		message = fmt.Sprintf("Failed to build PolicyRefs from ServiceSet %s configuration: %v", serviceSet.Name, err)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to build Profile: %w", err)
+		return false, fmt.Errorf("failed to build Profile: %w", err)
 	}
 
 	if serviceSet.Spec.Provider.SelfManagement {
-		if err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update ClusterProfile: %w", err)
+		if unpaused, err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return false, fmt.Errorf("failed to create or update ClusterProfile: %w", err)
 		}
 	} else {
-		if err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update Profile: %w", err)
+		if unpaused, err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return false, fmt.Errorf("failed to create or update Profile: %w", err)
 		}
 	}
 
 	status = metav1.ConditionTrue
 	reason = kcmv1.ServiceSetProfileReadyReason
 	message = kcmv1.ServiceSetProfileReadyMessage
-	return nil
+	return unpaused, nil
 }
 
-func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateProfile creates or updates the Profile of the given ServiceSet, reporting
+// whether it removed the sveltos paused annotation from an existing Profile.
+func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (unpaused bool, _ error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 	// the same ref in mem means the Profile lives in the mgmt cluster next to
 	// the owning ServiceSet; on a regional cluster the reference would point
@@ -741,7 +745,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return false, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -761,7 +765,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -774,13 +778,18 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
+		// handlePauseAnnotations can only remove the pause of an existing
+		// Profile here, since a paused ServiceSet never gets to write it
+		return annotationsUpdated, nil
 	}
-	return nil
+	return false, nil
 }
 
-func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateClusterProfile creates or updates the ClusterProfile of the given ServiceSet,
+// reporting whether it removed the sveltos paused annotation from an existing ClusterProfile.
+func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (unpaused bool, _ error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 
 	profile := new(addoncontrollerv1beta1.ClusterProfile)
@@ -789,7 +798,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return false, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -805,7 +814,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -814,10 +823,13 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
+		// handlePauseAnnotations can only remove the pause of an existing
+		// ClusterProfile here, since a paused ServiceSet never gets to write it
+		return annotationsUpdated, nil
 	}
-	return nil
+	return false, nil
 }
 
 // handlePauseAnnotations makes the sveltos paused annotation of the given Profile match

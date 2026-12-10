@@ -45,9 +45,11 @@ import (
 // sveltos makes the ClusterSummaries of a paused Profile pause as well, step 2
 // is no longer needed. Remove then everything that handles the ClusterSummaries
 // in this file - pauseClusterSummaries, resumeClusterSummaries,
-// resumeTerminatingClusterSummaries, listClusterSummaries, pauseClusterSummary,
-// resumeClusterSummary and sveltosRetriggerAnnotation - and their calls in
-// pauseProfile, resumeServices and reconcileDelete, keeping only the Profile pause.
+// resumeTerminatingClusterSummaries, resumeTerminatingClusterSummary,
+// listClusterSummaries, pauseClusterSummary, resumeClusterSummary and
+// sveltosRetriggerAnnotation - and their calls in pauseProfile, resumeServices and
+// reconcileDelete, keeping only the Profile pause. ensureProfile then no longer
+// needs to report whether it unpaused the Profile.
 
 // sveltosRetriggerAnnotation forces sveltos to reconcile a ClusterSummary
 // whenever its value changes. Sveltos does not export it.
@@ -69,11 +71,21 @@ func (r *ServiceSetReconciler) pauseServices(ctx context.Context, rgnClient clie
 }
 
 // resumeServices resumes the ClusterSummaries of the Profile or ClusterProfile of the given
-// ServiceSet, setting the Paused condition of the ServiceSet to False once done. It must be
-// called once the Profile has been unpaused.
-func (r *ServiceSetReconciler) resumeServices(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
-	if err := resumeClusterSummaries(ctx, rgnClient, serviceSet); err != nil {
-		return err
+// ServiceSet if the ServiceSet has just been resumed, setting the Paused condition of the
+// ServiceSet to False once done. It must be called once the Profile has been unpaused;
+// profileUnpaused tells whether that was done by the current reconcile.
+//
+// The ServiceSet has just been resumed if either the current reconcile removed the pause
+// of the Profile, or the Paused condition is still True. The Profile pause is the record
+// that survives a pause interrupted before the condition was persisted: it is always set
+// first. The condition covers a resume interrupted after the Profile was unpaused: it is
+// only set to False once the ClusterSummaries have been resumed, so a failed attempt is
+// retried on the next reconcile.
+func (r *ServiceSetReconciler) resumeServices(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, profileUnpaused bool) error { //nolint:revive // flag-parameter: an input of the resume decision, not a caller-driven switch
+	if profileUnpaused || apimeta.IsStatusConditionTrue(serviceSet.Status.Conditions, kcmv1.PausedCondition) {
+		if err := resumeClusterSummaries(ctx, rgnClient, serviceSet); err != nil {
+			return err
+		}
 	}
 	r.setPausedCondition(serviceSet, metav1.ConditionFalse)
 	return nil
@@ -124,9 +136,15 @@ func pauseClusterSummaries(ctx context.Context, rgnClient client.Client, profile
 	}
 	for i := range summaries {
 		summary := &summaries[i]
-		// a ClusterSummary being deleted is left alone: a paused one would
-		// never be finalized, holding back the deletion of the Profile
+		// Pausing never blocks deletion: a ClusterSummary being deleted is not
+		// paused, and loses the pause it got earlier, since sveltos does not
+		// finalize a paused ClusterSummary. Sveltos deletes the ClusterSummaries
+		// of a paused Profile only when the Profile is deleted, so this covers
+		// one deleted by anything else while the ServiceSet stays paused.
 		if !summary.DeletionTimestamp.IsZero() {
+			if err := resumeTerminatingClusterSummary(ctx, rgnClient, summary); err != nil {
+				return err
+			}
 			continue
 		}
 		// This is reapplied on every reconcile, which also restores the pause
@@ -140,22 +158,14 @@ func pauseClusterSummaries(ctx context.Context, rgnClient client.Client, profile
 }
 
 // resumeClusterSummaries resumes the ClusterSummaries of the Profile or ClusterProfile
-// of the given ServiceSet if the ServiceSet has just been resumed, and does nothing
-// otherwise. It must be called once the Profile has been unpaused. The ClusterSummaries
-// are retriggered even if sveltos has already dropped their pause, which it does when it
-// syncs them with the unpaused Profile, so that whatever was held back while paused gets
-// applied.
+// of the given ServiceSet. It must be called once the Profile has been unpaused. The
+// ClusterSummaries are retriggered even if sveltos has already dropped their pause, which
+// it does when it syncs them with the unpaused Profile, so that whatever was held back
+// while paused gets applied.
 //
 // TODO(https://github.com/projectsveltos/addon-controller/issues/2152): remove
 // once sveltos pauses the ClusterSummaries of a paused Profile itself.
 func resumeClusterSummaries(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
-	// The Paused condition is only updated once this succeeds, so it still
-	// tells whether the ServiceSet was paused until now, and a failed attempt
-	// is retried on the next reconcile.
-	if !apimeta.IsStatusConditionTrue(serviceSet.Status.Conditions, kcmv1.PausedCondition) {
-		return nil
-	}
-
 	profile := newProfileObject(serviceSet)
 	if err := rgnClient.Get(ctx, client.ObjectKeyFromObject(serviceSet), profile); err != nil {
 		// a Profile just created, not yet in the cache, has no ClusterSummaries
@@ -199,15 +209,24 @@ func resumeTerminatingClusterSummaries(ctx context.Context, rgnClient client.Cli
 		if summary.DeletionTimestamp.IsZero() {
 			continue
 		}
-		if _, paused := summary.GetAnnotations()[clusterapiv1.PausedAnnotation]; !paused {
-			continue
-		}
-		ctrl.LoggerFrom(ctx).Info("Resuming the terminating ClusterSummary so that sveltos can finalize it", "clusterSummary", client.ObjectKeyFromObject(summary))
-		if err := resumeClusterSummary(ctx, rgnClient, summary); err != nil {
+		if err := resumeTerminatingClusterSummary(ctx, rgnClient, summary); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// resumeTerminatingClusterSummary resumes the given ClusterSummary, which is being deleted,
+// if it is paused, so that sveltos can finalize it.
+//
+// TODO(https://github.com/projectsveltos/addon-controller/issues/2152): remove
+// once sveltos pauses the ClusterSummaries of a paused Profile itself.
+func resumeTerminatingClusterSummary(ctx context.Context, rgnClient client.Client, summary *addoncontrollerv1beta1.ClusterSummary) error {
+	if _, paused := summary.GetAnnotations()[clusterapiv1.PausedAnnotation]; !paused {
+		return nil
+	}
+	ctrl.LoggerFrom(ctx).Info("Resuming the terminating ClusterSummary so that sveltos can finalize it", "clusterSummary", client.ObjectKeyFromObject(summary))
+	return resumeClusterSummary(ctx, rgnClient, summary)
 }
 
 // listClusterSummaries lists the ClusterSummaries sveltos created for the given Profile or
