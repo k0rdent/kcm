@@ -325,9 +325,9 @@ func (n *k0sWorkerUpToDateNudger) nudgeClusterDeployment(ctx context.Context, t 
 
 // isStuckK0sWorker reports whether m is a k0s MachineDeployment worker whose only reason to be
 // not up to date is the k0s build in its version, mirroring the admission policy conditions.
-// Unlike the policy it reads the kubelet version only: Machine.status.version (Cluster API
-// >= v1.14.5) is not in the Cluster API version KCM builds against yet, and Cluster API sets
-// it to the kubelet version anyway.
+// Unlike the policy it reads the kubelet version only, not Machine.status.version (Cluster API
+// >= v1.14.5): Cluster API sets that field to the kubelet version, so both give the same
+// result, and the kubelet version is also there with older Cluster API versions.
 func isStuckK0sWorker(m *clusterapiv1.Machine) bool {
 	if m.Spec.Bootstrap.ConfigRef.Kind != k0sWorkerConfigKind {
 		return false
