@@ -42,7 +42,7 @@ require (
 	k8s.io/kubectl v0.37.3
 	kubevirt.io/api v1.10.0
 	kubevirt.io/containerized-data-importer-api v1.67.0
-	sigs.k8s.io/cluster-api v1.14.5
+	sigs.k8s.io/cluster-api v1.15.0
 	sigs.k8s.io/cluster-api-ipam-provider-in-cluster v1.1.0
 	sigs.k8s.io/cluster-api-operator v0.30.1
 	sigs.k8s.io/cluster-api/api v1.15.0
@@ -89,7 +89,7 @@ require (
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
-	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
+	github.com/emicklei/go-restful/v3 v3.14.0 // indirect
 	github.com/evanphx/json-patch v5.9.11+incompatible // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
 	github.com/exponent-io/jsonpath v0.0.0-20210407135951-1de76d718b3f // indirect
