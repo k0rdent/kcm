@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Reconciler has logic to create and reconcile [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup] objects.
+// Reconciler has logic to create and reconcile [github.com/velero-io/velero/pkg/apis/velero/v1.Backup] objects.
 type Reconciler struct {
 	mgmtCl client.Client
 

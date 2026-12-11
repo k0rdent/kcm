@@ -24,7 +24,7 @@ import (
 	apiv1 "github.com/fluxcd/source-controller/api/v1"
 	apiv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	libsveltosapiv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
-	velerov1 "github.com/vmware-tanzu/velero/pkg/apis/velero/v1"
+	velerov1 "github.com/velero-io/velero/pkg/apis/velero/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"

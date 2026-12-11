@@ -81,7 +81,7 @@ spec:
                   type: string
                 storageLocation:
                   description: |-
-                    storageLocation is the name of a [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.StorageLocation]
+                    storageLocation is the name of a [github.com/velero-io/velero/pkg/apis/velero/v1.BackupStorageLocation]
                     where the backup should be stored.
                   minLength: 1
                   type: string
@@ -97,7 +97,7 @@ spec:
                   minLength: 1
                   type: string
                 lastBackup:
-                  description: lastBackup is the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                  description: lastBackup is the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                   properties:
                     backupItemOperationsAttempted:
                       description: |-
@@ -246,11 +246,11 @@ spec:
                       type: integer
                   type: object
                 lastBackupName:
-                  description: lastBackupName is the name of the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                  description: lastBackupName is the name of the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                   minLength: 1
                   type: string
                 lastBackupTime:
-                  description: lastBackupTime is the creation time of the most recent [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                  description: lastBackupTime is the creation time of the most recent [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                   format: date-time
                   type: string
                 nextAttempt:
@@ -262,7 +262,7 @@ spec:
                 region:
                   description: |-
                     region reflects the name of a region for which
-                    the [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup] has been created.
+                    the [github.com/velero-io/velero/pkg/apis/velero/v1.Backup] has been created.
                   minLength: 1
                   type: string
                 regions:
@@ -276,7 +276,7 @@ spec:
                         minLength: 1
                         type: string
                       lastBackup:
-                        description: lastBackup is the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                        description: lastBackup is the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                         properties:
                           backupItemOperationsAttempted:
                             description: |-
@@ -425,11 +425,11 @@ spec:
                             type: integer
                         type: object
                       lastBackupName:
-                        description: lastBackupName is the name of the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                        description: lastBackupName is the name of the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                         minLength: 1
                         type: string
                       lastBackupTime:
-                        description: lastBackupTime is the creation time of the most recent [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+                        description: lastBackupTime is the creation time of the most recent [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
                         format: date-time
                         type: string
                       nextAttempt:
@@ -441,7 +441,7 @@ spec:
                       region:
                         description: |-
                           region reflects the name of a region for which
-                          the [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup] has been created.
+                          the [github.com/velero-io/velero/pkg/apis/velero/v1.Backup] has been created.
                         minLength: 1
                         type: string
                     type: object
