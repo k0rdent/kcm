@@ -392,6 +392,11 @@ func (r *ClusterDeploymentReconciler) reconcileUpdate(ctx context.Context, scope
 		}
 	}
 
+	// ahead of everything below that can hold back the rollout of the services
+	if err := r.syncServicesReconciliation(ctx, cd); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	if err := r.handleCertificateSecrets(ctx, scope.rgnClient, cd); err != nil {
 		l.Error(err, "failed to handle certificate secrets")
 		return ctrl.Result{}, err
@@ -1941,6 +1946,8 @@ func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, cluste
 
 	// we'll update cd status to show no of deployed services
 	r.setServicesCondition(cd, serviceSetList.Items)
+	// and whether the reconciliation of any of them is paused
+	serviceset.SetServicesPausedCondition(&cd.Status.Conditions, serviceSetList.Items, cd.Generation)
 	return err
 }
 
@@ -2683,6 +2690,19 @@ func configNeedsUpdate(config *apiextv1.JSON, providerData []kcmv1.ClusterIPAMPr
 		}
 	}
 	return valuesNeedUpdate, nil
+}
+
+// syncServicesReconciliation sets the reconciliation of services of the ClusterDeployment on
+// its existing ServiceSet, whether or not the services themselves can be rolled out.
+func (r *ClusterDeploymentReconciler) syncServicesReconciliation(ctx context.Context, cd *kcmv1.ClusterDeployment) error {
+	serviceSet := new(kcmv1.ServiceSet)
+	if err := r.MgmtClient.Get(ctx, client.ObjectKeyFromObject(cd), serviceSet); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to get ServiceSet of ClusterDeployment %s: %w", client.ObjectKeyFromObject(cd), err)
+	}
+	return serviceset.SyncReconciliation(ctx, r.MgmtClient, serviceSet, cd.Spec.ServiceSpec.Reconciliation)
 }
 
 // createOrUpdateServiceSet creates or updates the ServiceSet for the given ClusterDeployment.

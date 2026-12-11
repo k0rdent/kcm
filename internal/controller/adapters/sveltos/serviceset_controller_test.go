@@ -1009,6 +1009,275 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 		})
 	})
 
+	Context("When the reconciliation of services is paused", func() {
+		reconcileServiceSet := func() {
+			GinkgoHelper()
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&serviceSet)})
+			Expect(err).To(Succeed())
+		}
+
+		// updateServiceSet sets the reconciliation of the ServiceSet and,
+		// if not empty, its provider config.
+		updateServiceSet := func(reconciliation kcmv1.ServicesReconciliation, providerConfig string) {
+			GinkgoHelper()
+			ss := &kcmv1.ServiceSet{}
+			Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss)).To(Succeed())
+			ss.Spec.Reconciliation = reconciliation
+			if providerConfig != "" {
+				ss.Spec.Provider.Config = &apiextv1.JSON{Raw: []byte(providerConfig)}
+			}
+			Expect(cl.Update(ctx, ss)).To(Succeed())
+		}
+
+		expectPausedCondition := func(status metav1.ConditionStatus, reason string) {
+			GinkgoHelper()
+			ss := &kcmv1.ServiceSet{}
+			Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss)).To(Succeed())
+			Expect(ss.Status.Conditions).To(ContainElement(SatisfyAll(
+				HaveField("Type", kcmv1.PausedCondition),
+				HaveField("Status", status),
+				HaveField("Reason", reason),
+			)))
+		}
+
+		// createClusterSummary creates a ClusterSummary labeled the way sveltos
+		// labels the ClusterSummaries of the given profile kind and name.
+		createClusterSummary := func(name, profileKind, profileName string, annotations map[string]string, finalizers ...string) *addoncontrollerv1beta1.ClusterSummary {
+			GinkgoHelper()
+			labelKey := clusterops.ProfileLabelName
+			if profileKind == addoncontrollerv1beta1.ClusterProfileKind {
+				labelKey = clusterops.ClusterProfileLabelName
+			}
+			summary := &addoncontrollerv1beta1.ClusterSummary{
+				Name:        name,
+				Namespace:   namespace.Name,
+				Labels:      map[string]string{labelKey: profileName},
+				Annotations: annotations,
+				Finalizers:  finalizers,
+				Spec: addoncontrollerv1beta1.ClusterSummarySpec{
+					ClusterNamespace: namespace.Name,
+					ClusterName:      clusterDeployment.Name,
+					ClusterType:      libsveltosv1beta1.ClusterTypeCapi,
+				},
+			}
+			Expect(cl.Create(ctx, summary)).To(Succeed())
+			DeferCleanup(func() {
+				s := &addoncontrollerv1beta1.ClusterSummary{}
+				if err := cl.Get(ctx, client.ObjectKeyFromObject(summary), s); err != nil {
+					return
+				}
+				if len(s.Finalizers) > 0 {
+					s.Finalizers = nil
+					Expect(cl.Update(ctx, s)).To(Succeed())
+				}
+				Expect(client.IgnoreNotFound(cl.Delete(ctx, s))).To(Succeed())
+			})
+			return summary
+		}
+
+		getClusterSummary := func(summary *addoncontrollerv1beta1.ClusterSummary) *addoncontrollerv1beta1.ClusterSummary {
+			GinkgoHelper()
+			s := &addoncontrollerv1beta1.ClusterSummary{}
+			Expect(cl.Get(ctx, client.ObjectKeyFromObject(summary), s)).To(Succeed())
+			return s
+		}
+
+		BeforeEach(func() {
+			stateManagementProvider.Status.Ready = true
+			Expect(cl.Status().Update(ctx, &stateManagementProvider)).To(Succeed())
+		})
+
+		It("should pause the Profile and its ClusterSummaries, hold back changes, and resume them", func() {
+			var summary *addoncontrollerv1beta1.ClusterSummary
+
+			By("reconciling to create the Profile and a ClusterSummary for it", func() {
+				reconcileServiceSet()
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				Expect(prof.Spec.SyncMode).To(Equal(addoncontrollerv1beta1.SyncModeContinuous))
+				expectPausedCondition(metav1.ConditionFalse, kcmv1.NotPausedReason)
+
+				summary = createClusterSummary("summary-"+serviceSet.Name, addoncontrollerv1beta1.ProfileKind, serviceSet.Name, nil)
+			})
+
+			By("pausing the ServiceSet along with a change to its spec", func() {
+				updateServiceSet(kcmv1.ServicesReconciliationPaused, `{"syncMode": "OneTime"}`)
+				reconcileServiceSet()
+
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				Expect(prof.Annotations).To(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+				Expect(prof.Spec.SyncMode).To(Equal(addoncontrollerv1beta1.SyncModeContinuous),
+					"the spec change must be held back while paused")
+				Expect(getClusterSummary(summary).Annotations).To(HaveKey(clusterapiv1.PausedAnnotation))
+				expectPausedCondition(metav1.ConditionTrue, kcmv1.PausedReason)
+			})
+
+			By("restoring the ClusterSummary pause should sveltos drop it", func() {
+				s := getClusterSummary(summary)
+				delete(s.Annotations, clusterapiv1.PausedAnnotation)
+				Expect(cl.Update(ctx, s)).To(Succeed())
+
+				reconcileServiceSet()
+				Expect(getClusterSummary(summary).Annotations).To(HaveKey(clusterapiv1.PausedAnnotation))
+			})
+
+			var retrigger string
+			By("resuming the ServiceSet", func() {
+				updateServiceSet(kcmv1.ServicesReconciliationActive, "")
+				reconcileServiceSet()
+
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				Expect(prof.Annotations).NotTo(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+				Expect(prof.Spec.SyncMode).To(Equal(addoncontrollerv1beta1.SyncModeOneTime),
+					"the change held back while paused must be applied on resume")
+
+				s := getClusterSummary(summary)
+				Expect(s.Annotations).NotTo(HaveKey(clusterapiv1.PausedAnnotation))
+				Expect(s.Annotations).To(HaveKey(sveltosRetriggerAnnotation),
+					"removing the pause alone does not get sveltos to reconcile the ClusterSummary")
+				retrigger = s.Annotations[sveltosRetriggerAnnotation]
+				expectPausedCondition(metav1.ConditionFalse, kcmv1.NotPausedReason)
+			})
+
+			By("not retriggering the ClusterSummary once resumed", func() {
+				reconcileServiceSet()
+				Expect(getClusterSummary(summary).Annotations).To(HaveKeyWithValue(sveltosRetriggerAnnotation, retrigger))
+			})
+		})
+
+		It("should not create a Profile while paused", func() {
+			By("pausing the ServiceSet before its first reconcile", func() {
+				updateServiceSet(kcmv1.ServicesReconciliationPaused, "")
+				reconcileServiceSet()
+
+				err := cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &addoncontrollerv1beta1.Profile{})
+				Expect(apierrors.IsNotFound(err)).To(BeTrue())
+				expectPausedCondition(metav1.ConditionTrue, kcmv1.PausedReason)
+			})
+
+			By("resuming the ServiceSet", func() {
+				updateServiceSet(kcmv1.ServicesReconciliationActive, "")
+				reconcileServiceSet()
+
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				Expect(prof.Annotations).NotTo(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+				expectPausedCondition(metav1.ConditionFalse, kcmv1.NotPausedReason)
+			})
+		})
+
+		It("should pause the ClusterProfile of a self-management ServiceSet and its ClusterSummaries", func() {
+			By("making the ServiceSet self-management and reconciling to create the ClusterProfile", func() {
+				ss := &kcmv1.ServiceSet{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss)).To(Succeed())
+				ss.Spec.Cluster = emptyString
+				ss.Spec.MultiClusterService = multiClusterService
+				ss.Spec.Provider.SelfManagement = true
+				Expect(cl.Update(ctx, ss)).To(Succeed())
+
+				reconcileServiceSet()
+				Expect(cl.Get(ctx, client.ObjectKey{Name: serviceSet.Name}, &addoncontrollerv1beta1.ClusterProfile{})).To(Succeed())
+				DeferCleanup(func() {
+					Expect(client.IgnoreNotFound(cl.Delete(ctx, &addoncontrollerv1beta1.ClusterProfile{Name: serviceSet.Name}))).To(Succeed())
+				})
+			})
+
+			summary := createClusterSummary("summary-"+serviceSet.Name, addoncontrollerv1beta1.ClusterProfileKind, serviceSet.Name, nil)
+
+			By("pausing the ServiceSet with the annotation", func() {
+				ss := &kcmv1.ServiceSet{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), ss)).To(Succeed())
+				ss.SetAnnotations(map[string]string{kcmv1.ServiceSetPausedAnnotation: "true"})
+				Expect(cl.Update(ctx, ss)).To(Succeed())
+				reconcileServiceSet()
+
+				cp := &addoncontrollerv1beta1.ClusterProfile{}
+				Expect(cl.Get(ctx, client.ObjectKey{Name: serviceSet.Name}, cp)).To(Succeed())
+				Expect(cp.Annotations).To(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+				Expect(getClusterSummary(summary).Annotations).To(HaveKey(clusterapiv1.PausedAnnotation))
+				expectPausedCondition(metav1.ConditionTrue, kcmv1.PausedReason)
+			})
+		})
+
+		It("should resume a ClusterSummary deleted while the ServiceSet stays paused", func() {
+			const holdFinalizer = "test.k0rdent.mirantis.com/hold"
+			var summary *addoncontrollerv1beta1.ClusterSummary
+
+			By("pausing the ServiceSet with a ClusterSummary for its Profile", func() {
+				reconcileServiceSet()
+				summary = createClusterSummary("summary-"+serviceSet.Name, addoncontrollerv1beta1.ProfileKind, serviceSet.Name, nil, holdFinalizer)
+				updateServiceSet(kcmv1.ServicesReconciliationPaused, "")
+				reconcileServiceSet()
+				Expect(getClusterSummary(summary).Annotations).To(HaveKey(clusterapiv1.PausedAnnotation))
+			})
+
+			By("deleting the ClusterSummary and reconciling the still paused ServiceSet", func() {
+				Expect(cl.Delete(ctx, summary)).To(Succeed())
+				reconcileServiceSet()
+
+				s := getClusterSummary(summary)
+				Expect(s.DeletionTimestamp.IsZero()).To(BeFalse())
+				Expect(s.Annotations).NotTo(HaveKey(clusterapiv1.PausedAnnotation),
+					"pausing must not keep sveltos from finalizing a deleted ClusterSummary")
+				Expect(s.Annotations).To(HaveKey(sveltosRetriggerAnnotation))
+				expectPausedCondition(metav1.ConditionTrue, kcmv1.PausedReason)
+			})
+		})
+
+		It("should resume the ClusterSummaries of a pause interrupted before its condition was persisted", func() {
+			var summary *addoncontrollerv1beta1.ClusterSummary
+
+			By("reconciling to create the Profile and a ClusterSummary for it", func() {
+				reconcileServiceSet()
+				summary = createClusterSummary("summary-"+serviceSet.Name, addoncontrollerv1beta1.ProfileKind, serviceSet.Name, nil)
+			})
+
+			By("leaving the Profile and the ClusterSummary paused, as an interrupted pause would", func() {
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				prof.Annotations = map[string]string{addoncontrollerv1beta1.ProfilePausedAnnotation: "true"}
+				Expect(cl.Update(ctx, prof)).To(Succeed())
+
+				s := getClusterSummary(summary)
+				s.Annotations = map[string]string{clusterapiv1.PausedAnnotation: "true"}
+				Expect(cl.Update(ctx, s)).To(Succeed())
+
+				expectPausedCondition(metav1.ConditionFalse, kcmv1.NotPausedReason)
+			})
+
+			By("reconciling the active ServiceSet", func() {
+				reconcileServiceSet()
+
+				prof := &addoncontrollerv1beta1.Profile{}
+				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+				Expect(prof.Annotations).NotTo(HaveKey(addoncontrollerv1beta1.ProfilePausedAnnotation))
+
+				s := getClusterSummary(summary)
+				Expect(s.Annotations).NotTo(HaveKey(clusterapiv1.PausedAnnotation))
+				Expect(s.Annotations).To(HaveKey(sveltosRetriggerAnnotation))
+			})
+		})
+
+		It("should resume only the ClusterSummaries being deleted", func() {
+			const holdFinalizer = "test.k0rdent.mirantis.com/hold"
+			paused := map[string]string{clusterapiv1.PausedAnnotation: "true"}
+			live := createClusterSummary("live-"+serviceSet.Name, addoncontrollerv1beta1.ProfileKind, serviceSet.Name, paused)
+			terminating := createClusterSummary("terminating-"+serviceSet.Name, addoncontrollerv1beta1.ProfileKind, serviceSet.Name, paused, holdFinalizer)
+			Expect(cl.Delete(ctx, terminating)).To(Succeed())
+
+			prof := &addoncontrollerv1beta1.Profile{Name: serviceSet.Name, Namespace: namespace.Name}
+			Expect(resumeTerminatingClusterSummaries(ctx, cl, prof)).To(Succeed())
+
+			Expect(getClusterSummary(live).Annotations).To(HaveKey(clusterapiv1.PausedAnnotation),
+				"a live ClusterSummary must stay paused during the teardown")
+			s := getClusterSummary(terminating)
+			Expect(s.Annotations).NotTo(HaveKey(clusterapiv1.PausedAnnotation))
+			Expect(s.Annotations).To(HaveKey(sveltosRetriggerAnnotation))
+		})
+	})
+
 	Context("When ServiceSet is deleted with no Profile and empty service list", func() {
 		It("should remove the finalizer and allow object deletion", func() {
 			By("deleting the ServiceSet to trigger reconcileDelete", func() {
@@ -1138,7 +1407,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 
 		It("should set the controller owner reference on the Profile when no region is in play", func() {
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)).To(Succeed())
+				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)).Error().To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1156,7 +1425,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)).To(Succeed())
+				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)).Error().To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(HaveLen(1))
@@ -1171,7 +1440,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)).To(Succeed())
+				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)).Error().To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1183,7 +1452,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)).To(Succeed())
+				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)).Error().To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(BeEmpty())

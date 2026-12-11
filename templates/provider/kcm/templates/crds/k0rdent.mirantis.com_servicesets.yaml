@@ -93,6 +93,16 @@ spec:
                         This field is ignored if set for ClusterDeployment.
                       type: boolean
                   type: object
+                reconciliation:
+                  description: |-
+                    reconciliation controls whether the services of the ServiceSet are reconciled.
+                    It is set from the ClusterDeployment or MultiClusterService the ServiceSet belongs to.
+                    To pause a single ServiceSet, set the k0rdent.mirantis.com/service-set-paused
+                    annotation on it instead: the field is overwritten from the owning object.
+                  enum:
+                    - Active
+                    - Paused
+                  type: string
                 services:
                   description: services is the list of services to deploy.
                   items:

@@ -165,8 +165,11 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	clone := serviceSet.DeepCopy()
+	paused := serviceset.IsPaused(serviceSet)
 	defer func() {
-		if err == nil {
+		// While paused the profile is not built, and the services' status is
+		// left as it was when the pause took effect (see pauseServices).
+		if err == nil && !paused {
 			// fillNotDeployedServices relies on the service type having
 			// already been resolved for every service reachable from spec,
 			// which only holds once the profile was built successfully.
@@ -211,8 +214,19 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
+	if paused {
+		// Nothing is rolled out while paused: the Profile is left as it is,
+		// and so are the services' status. Collecting it would report as
+		// confirmed the versions the spec has moved on to in the meantime
+		// (Kustomize and Resource services mirror the spec version, and Helm
+		// ones get it stamped from the spec), unlocking dependent services
+		// and upgrade chains for versions that were never deployed.
+		return ctrl.Result{}, r.pauseServices(ctx, rgnClient, serviceSet)
+	}
+
 	// first we'll ensure the profile exists and up-to-date
-	if err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
+	var profileUnpaused bool
+	if profileUnpaused, err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		conditionNewState := apimeta.FindStatusCondition(serviceSet.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		// we'll emit ServiceSetEnsureProfileFailedEvent warning
@@ -244,6 +258,12 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 		return ctrl.Result{}, err
 	}
+	// ensureProfile has unpaused the Profile, if it was paused; the
+	// ClusterSummaries need to be resumed on top of that.
+	if err = r.resumeServices(ctx, rgnClient, serviceSet, profileUnpaused); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	// then we'll collect the statuses of the services
 	if err := r.collectServiceStatuses(ctx, rgnClient, serviceSet); err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetStatusesCollectedCondition)
@@ -546,6 +566,14 @@ func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient cl
 			}
 		}
 
+		// Likewise for the ClusterSummaries paused along with the Profile: sveltos does
+		// not finalize a paused ClusterSummary, and the Profile waits for them to go.
+		// TODO(https://github.com/projectsveltos/addon-controller/issues/2152): remove
+		// once sveltos pauses the ClusterSummaries of a paused Profile itself.
+		if err = resumeTerminatingClusterSummaries(ctx, rgnClient, profile); err != nil {
+			return ctrl.Result{}, err
+		}
+
 		l.V(1).Info("Waiting for Profile to be deleted", "profile", profile.GetName())
 		return ctrl.Result{RequeueAfter: r.requeueInterval}, nil
 	}
@@ -640,8 +668,9 @@ func (r *ServiceSetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 // ensureProfile ensures that a [github.com/projectsveltos/addon-controller/api/v1beta1.Profile]
-// object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet].
-func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
+// object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet]. It reports
+// whether it removed the sveltos paused annotation from an existing Profile.
+func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (unpaused bool, _ error) {
 	start := time.Now()
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Ensuring ProjectSveltos Profile")
@@ -682,26 +711,28 @@ func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient clie
 		message = fmt.Sprintf("Failed to build PolicyRefs from ServiceSet %s configuration: %v", serviceSet.Name, err)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to build Profile: %w", err)
+		return false, fmt.Errorf("failed to build Profile: %w", err)
 	}
 
 	if serviceSet.Spec.Provider.SelfManagement {
-		if err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update ClusterProfile: %w", err)
+		if unpaused, err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return false, fmt.Errorf("failed to create or update ClusterProfile: %w", err)
 		}
 	} else {
-		if err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update Profile: %w", err)
+		if unpaused, err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return false, fmt.Errorf("failed to create or update Profile: %w", err)
 		}
 	}
 
 	status = metav1.ConditionTrue
 	reason = kcmv1.ServiceSetProfileReadyReason
 	message = kcmv1.ServiceSetProfileReadyMessage
-	return nil
+	return unpaused, nil
 }
 
-func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateProfile creates or updates the Profile of the given ServiceSet, reporting
+// whether it removed the sveltos paused annotation from an existing Profile.
+func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (unpaused bool, _ error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 	// the same ref in mem means the Profile lives in the mgmt cluster next to
 	// the owning ServiceSet; on a regional cluster the reference would point
@@ -714,7 +745,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return false, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -734,7 +765,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -747,13 +778,18 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
+		// handlePauseAnnotations can only remove the pause of an existing
+		// Profile here, since a paused ServiceSet never gets to write it
+		return annotationsUpdated, nil
 	}
-	return nil
+	return false, nil
 }
 
-func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateClusterProfile creates or updates the ClusterProfile of the given ServiceSet,
+// reporting whether it removed the sveltos paused annotation from an existing ClusterProfile.
+func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (unpaused bool, _ error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 
 	profile := new(addoncontrollerv1beta1.ClusterProfile)
@@ -762,7 +798,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return false, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -778,7 +814,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -787,18 +823,25 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return false, fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
+		// handlePauseAnnotations can only remove the pause of an existing
+		// ClusterProfile here, since a paused ServiceSet never gets to write it
+		return annotationsUpdated, nil
 	}
-	return nil
+	return false, nil
 }
 
+// handlePauseAnnotations makes the sveltos paused annotation of the given Profile match
+// whether the ServiceSet is paused, returning true if it changed. The Reconcile only gets
+// to write the Profile when the ServiceSet is not paused, so in practice this unpauses
+// it, in the same update that writes the spec held back while it was paused.
 func handlePauseAnnotations(profile *metav1.ObjectMeta, serviceSet *kcmv1.ServiceSet) (annoUpdated bool) {
 	profileAnnotations := profile.GetAnnotations()
 	if profileAnnotations == nil {
 		profileAnnotations = make(map[string]string)
 	}
-	_, internalPaused := serviceSet.GetAnnotations()[kcmv1.ServiceSetPausedAnnotation]
+	internalPaused := serviceset.IsPaused(serviceSet)
 	_, externalPaused := profileAnnotations[addoncontrollerv1beta1.ProfilePausedAnnotation]
 
 	if internalPaused == externalPaused {
