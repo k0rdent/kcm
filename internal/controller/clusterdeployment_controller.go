@@ -46,6 +46,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/external"
+	"sigs.k8s.io/cluster-api/util/contract"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	crcache "sigs.k8s.io/controller-runtime/pkg/cache"
@@ -2371,9 +2372,23 @@ func (r *ClusterDeploymentReconciler) releaseProviderCluster(ctx context.Context
 		return nil
 	}
 
+	// the CAPI contract lookup does not wrap provider CRD errors, so check the CRD separately to tell a missing provider apart
+	crdName := contract.CalculateCRDName(capiCluster.Spec.InfrastructureRef.APIGroup, capiCluster.Spec.InfrastructureRef.Kind)
+	infraCRD := new(metav1.PartialObjectMetadata)
+	infraCRD.SetGroupVersionKind(apiextv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
+	// only the error is used, so skip the deep copy like CAPI does for the same lookup
+	if err := scope.rgnClient.Get(ctx, client.ObjectKey{Name: crdName}, infraCRD, client.UnsafeDisableDeepCopyOption(true)); err != nil {
+		if apierrors.IsNotFound(err) || apimeta.IsNoMatchError(err) {
+			return nil
+		}
+
+		return fmt.Errorf("failed to get CustomResourceDefinition %s for ClusterDeployment %s: %w", crdName, client.ObjectKeyFromObject(cd), err)
+	}
+
 	infraRef, err := external.GetObjectFromContractVersionedRef(ctx, scope.rgnClient, capiCluster.Spec.InfrastructureRef, capiCluster.Namespace)
 	if err != nil {
-		if apierrors.IsNotFound(err) || apimeta.IsNoMatchError(err) {
+		// the CRD exists, so NoMatch here means a misconfigured provider and must not be skipped
+		if apierrors.IsNotFound(err) {
 			return nil
 		}
 

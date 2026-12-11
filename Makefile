@@ -613,7 +613,7 @@ FLUX_HELM_VERSION ?= $(shell go mod edit -json | jq -r '.Require[] | select(.Pat
 FLUX_HELM_NAME ?= helm
 FLUX_HELM_CRD ?= $(EXTERNAL_CRD_DIR)/$(FLUX_HELM_NAME)-$(FLUX_HELM_VERSION).yaml
 
-VELERO_VERSION ?= $(shell go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/vmware-tanzu/velero") | .Version')
+VELERO_VERSION ?= $(shell go mod edit -json | jq -r '.Require[] | select(.Path == "github.com/velero-io/velero") | .Version')
 VELERO_BACKUP_NAME ?= velero.io_backups
 VELERO_BACKUP_CRD ?= $(EXTERNAL_CRD_DIR)/$(VELERO_BACKUP_NAME)-$(VELERO_VERSION).yaml
 
@@ -651,7 +651,7 @@ $(FLUX_SOURCE_REPO_CRD): | $(EXTERNAL_CRD_DIR)
 
 $(VELERO_BACKUP_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(VELERO_BACKUP_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/vmware-tanzu/velero/$(VELERO_VERSION)/config/crd/v1/bases/velero.io_backups.yaml > $(VELERO_BACKUP_CRD)
+	curl -s --fail https://raw.githubusercontent.com/velero-io/velero/$(VELERO_VERSION)/config/crd/v1/bases/velero.io_backups.yaml > $(VELERO_BACKUP_CRD)
 
 $(SVELTOS_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(SVELTOS_NAME)*
@@ -713,7 +713,7 @@ KIND_VERSION ?= v0.33.0
 YQ_VERSION ?= v4.53.3
 CLOUDNUKE_VERSION = v0.52.0
 AZURENUKE_VERSION = v1.2.9
-CLUSTERCTL_VERSION ?= v1.14.2
+CLUSTERCTL_VERSION ?= v1.15.0
 ADDLICENSE_VERSION ?= v1.2.0
 ENVSUBST_VERSION ?= v1.4.3
 AWSCLI_VERSION ?= 2.36.5
@@ -815,10 +815,14 @@ $(GOVC): | $(LOCALBIN)
 	mv $(LOCALBIN)/govc $(GOVC)
 	chmod +x $(GOVC)
 
+# go install refuses clusterctl >= v1.14.0 because the cluster-api go.mod has a replace directive, so download the release binary
 .PHONY: clusterctl
 clusterctl: $(CLUSTERCTL) ## Download clusterctl locally if necessary.
 $(CLUSTERCTL): | $(LOCALBIN)
-	$(call go-install-tool,$(CLUSTERCTL),sigs.k8s.io/cluster-api/cmd/clusterctl,$(CLUSTERCTL_VERSION))
+	rm -f $(LOCALBIN)/clusterctl-*
+	curl -sSL --fail -o $(CLUSTERCTL).tmp https://github.com/kubernetes-sigs/cluster-api/releases/download/$(CLUSTERCTL_VERSION)/clusterctl-$(HOSTOS)-$(HOSTARCH)
+	chmod +x $(CLUSTERCTL).tmp
+	mv -f $(CLUSTERCTL).tmp $(CLUSTERCTL)
 
 .PHONY: addlicense
 addlicense: $(ADDLICENSE) ## Download addlicense locally if necessary.

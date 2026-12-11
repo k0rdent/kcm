@@ -77,7 +77,7 @@ spec:
     {{- else }}
     etcd:
       {{- if $global.registry }}
-      image: "{{ $global.registry }}/k0sproject/etcd:v3.7.1"
+      image: "{{ $global.registry }}/k0sproject/etcd:v3.7.4"
       {{- end }}
       {{- if .Values.storage.etcd.autoDeletePVCs }}
       autoDeletePVCs: true

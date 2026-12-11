@@ -17,7 +17,7 @@ package v1beta1
 import (
 	"time"
 
-	velerov1 "github.com/vmware-tanzu/velero/pkg/apis/velero/v1"
+	velerov1 "github.com/velero-io/velero/pkg/apis/velero/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -36,7 +36,7 @@ type ManagementBackupSpec struct {
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 
-	// storageLocation is the name of a [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.StorageLocation]
+	// storageLocation is the name of a [github.com/velero-io/velero/pkg/apis/velero/v1.BackupStorageLocation]
 	// where the backup should be stored.
 	StorageLocation string `json:"storageLocation,omitempty"`
 	// +optional
@@ -77,16 +77,16 @@ type ManagementBackupSingleStatus struct {
 	NextAttempt *metav1.Time `json:"nextAttempt,omitempty"`
 	// +optional
 
-	// lastBackupTime is the creation time of the most recent [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+	// lastBackupTime is the creation time of the most recent [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
 	LastBackupTime *metav1.Time `json:"lastBackupTime,omitempty"`
 	// +optional
 
-	// lastBackup is the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+	// lastBackup is the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
 	LastBackup *velerov1.BackupStatus `json:"lastBackup,omitempty"`
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 
-	// lastBackupName is the name of the most recently created [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup].
+	// lastBackupName is the name of the most recently created [github.com/velero-io/velero/pkg/apis/velero/v1.Backup].
 	LastBackupName string `json:"lastBackupName,omitempty"`
 	// +optional
 	// +kubebuilder:validation:MinLength=1
@@ -97,7 +97,7 @@ type ManagementBackupSingleStatus struct {
 	// +kubebuilder:validation:MinLength=1
 
 	// region reflects the name of a region for which
-	// the [github.com/vmware-tanzu/velero/pkg/apis/velero/v1.Backup] has been created.
+	// the [github.com/velero-io/velero/pkg/apis/velero/v1.Backup] has been created.
 	Region string `json:"region,omitempty"`
 }
 

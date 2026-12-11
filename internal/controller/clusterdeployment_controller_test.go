@@ -5297,6 +5297,42 @@ func Test_releaseProviderCluster(t *testing.T) {
 			},
 		},
 		{
+			name:    "infra provider CRD absent - noop (NotFound)",
+			objects: []crclient.Object{newCapiCluster(true)},
+		},
+		{
+			name:    "transient error on infra provider CRD Get returns error",
+			objects: []crclient.Object{newCapiCluster(true), newInfraCRD()},
+			clientInterceptor: &interceptor.Funcs{
+				Get: func(ctx context.Context, c crclient.WithWatch, key crclient.ObjectKey, obj crclient.Object, opts ...crclient.GetOption) error {
+					if pm, ok := obj.(*metav1.PartialObjectMetadata); ok &&
+						pm.GetObjectKind().GroupVersionKind().Kind == "CustomResourceDefinition" {
+						return errors.New("transient API server error")
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			},
+			wantErr:         true,
+			wantErrContains: "failed to get CustomResourceDefinition " + infraCRD,
+		},
+		{
+			name:    "infra provider CRD present but version not served returns error (NoMatch)",
+			objects: []crclient.Object{newCapiCluster(true), newInfraCRD()},
+			clientInterceptor: &interceptor.Funcs{
+				Get: func(ctx context.Context, c crclient.WithWatch, key crclient.ObjectKey, obj crclient.Object, opts ...crclient.GetOption) error {
+					if _, ok := obj.(*unstructured.Unstructured); ok {
+						return &meta.NoKindMatchError{
+							GroupKind:        schema.GroupKind{Group: infraGrp, Kind: infraKind},
+							SearchedVersions: []string{"v1beta2"},
+						}
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			},
+			wantErr:         true,
+			wantErrContains: "failed to get infrastructure Cluster",
+		},
+		{
 			name: "machines still exist - blocking finalizer preserved",
 			objects: []crclient.Object{
 				newCapiCluster(true),
