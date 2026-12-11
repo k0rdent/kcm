@@ -1313,6 +1313,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						ReleaseNamespace: releaseNs,
 						Status:           addoncontrollerv1beta1.HelmChartStatusManaging,
 						ValuesHash:       valuesHash,
+						ChartName:        releaseName,
 					},
 				}
 				Expect(cl.Status().Update(ctx, summary)).To(Succeed())
@@ -1461,6 +1462,81 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed), "both agreed → stays Deployed")
 			Expect(svc.LastDeployedHash).To(Equal(expectedHash), "hash advances to sveltos-side fingerprint")
 			Expect(svc.Version).To(Equal(specVersion), "version stamps to Spec.Services[i].Version")
+		})
+
+		// setHelmCharts puts the release's chart into the Profile spec and the
+		// ClusterSummary spec, as sveltos would have copied it.
+		setHelmCharts := func(profileChartVersion, summaryChartVersion string) {
+			chart := func(v string) []addoncontrollerv1beta1.HelmChart {
+				return []addoncontrollerv1beta1.HelmChart{{
+					RepositoryURL:    chartRepo,
+					RepositoryName:   "repo",
+					ReleaseName:      releaseName,
+					ReleaseNamespace: releaseNs,
+					ChartName:        releaseName,
+					ChartVersion:     v,
+				}}
+			}
+
+			prof := &addoncontrollerv1beta1.Profile{}
+			Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+			prof.Spec.HelmCharts = chart(profileChartVersion)
+			Expect(cl.Update(ctx, prof)).To(Succeed())
+
+			summary := &addoncontrollerv1beta1.ClusterSummary{}
+			Expect(cl.Get(ctx, client.ObjectKey{
+				Namespace: namespace.Name,
+				Name: clusterops.GetClusterSummaryName(
+					addoncontrollerv1beta1.ProfileKind, serviceSet.Name, clusterDeployment.Name, false,
+				),
+			}, summary)).To(Succeed())
+			summary.Spec.ClusterProfileSpec.HelmCharts = chart(summaryChartVersion)
+			Expect(cl.Update(ctx, summary)).To(Succeed())
+		}
+
+		It("Case D: stamps version when spec moved but the rendered release did not (KSM-207)", func() {
+			expectedHash := prepareVerifierArtifacts()
+			setHelmCharts(chartVersion, chartVersion)
+			// The new spec version renders the same release, so the hash
+			// stays at what was last confirmed. Without a stamp the service
+			// lags its spec forever and holds its dependents.
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed))
+			Expect(svc.LastDeployedHash).To(Equal(expectedHash))
+			Expect(svc.Version).To(Equal(specVersion), "version must catch up with spec")
+		})
+
+		It("Case E: does NOT stamp an unchanged hash while the ClusterSummary lags the Profile", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Sveltos has not copied the new chart into the ClusterSummary
+			// yet: its Deployed and its hash describe the previous spec.
+			setHelmCharts("2.0.0", chartVersion)
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until sveltos has the current spec")
+		})
+
+		It("Case F: does NOT stamp an unchanged hash while the previous release is still deployed", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Both specs ask for the new chart, but the ClusterConfiguration
+			// still records the old one: the Deployed verdict is stale.
+			setHelmCharts("2.0.0", "2.0.0")
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until the new release is deployed")
 		})
 	})
 })

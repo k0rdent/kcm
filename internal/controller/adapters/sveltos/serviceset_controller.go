@@ -345,36 +345,33 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		return false, nil
 	}
 
+	// Helm Status.Version means "verified on cluster"; every exit below
+	// keeps it written, or the dependsOn gate freezes (KSM-207).
+	specVersions := specVersionsByService(serviceSet)
+
 	rules, loadErrs, err := rulesFromConfigMaps(ctx, r.Client, r.SystemNamespace, serviceSet)
 	if err != nil {
-		return false, fmt.Errorf("load health rules: %w", err)
+		return false, errors.Join(fmt.Errorf("load health rules: %w", err),
+			mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions))
 	}
 	applyRuleLoadErrorCondition(serviceSet, loadErrs)
 
 	if len(rules) == 0 {
-		// No rules — keep sveltos-reported state.
-		return false, nil
+		// No rules: keep the sveltos verdict.
+		return false, mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions)
 	}
 
 	// Fingerprint inputs from sveltos's view.
-	summary, cc, profileKind, profileName, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	summary, cc, profileKind, profileName, profileCharts, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
 	if err != nil {
 		return false, fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	serviceHashes := serviceHashesFromArtifacts(summary, cc, profileKind, profileName)
-
-	// Index spec-side versions so the verifier can stamp Status.Version
-	// with the spec value at the moment it confirms a deploy. The Helm
-	// path makes Status.Version mean "verified on cluster" (not "what spec
-	// says") — Kustomize / Resource still mirror spec eagerly in state.go.
-	specVersions := make(map[client.ObjectKey]string, len(serviceSet.Spec.Services))
-	for i := range serviceSet.Spec.Services {
-		svc := &serviceSet.Spec.Services[i]
-		specVersions[client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name}] = svc.Version
-	}
+	atDesired := releasesAtDesired(profileCharts, summary, cc, profileKind, profileName)
 
 	childClient, err := getChildClient(ctx, r.Client, rgnClient, serviceSet)
 	if err != nil {
+		mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired)
 		return false, fmt.Errorf("get child cluster client: %w", err)
 	}
 
@@ -422,6 +419,7 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 			continue
 		}
 
+		sveltosDeployed := s.State == kcmv1.ServiceStateDeployed
 		newState := s.State
 		var newConds []metav1.Condition
 		switch {
@@ -459,7 +457,12 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		// only when BOTH sveltos and the verifier confirm Deployed AND
 		// the fingerprint has actually advanced: the strongest agreement
 		// we can express with the signals sveltos exposes.
-		if newState == kcmv1.ServiceStateDeployed && currentHash != "" && currentHash != s.LastDeployedHash {
+		//
+		// A version bump that renders the same release never moves the hash;
+		// stamp it once sveltos has deployed the current Profile (KSM-207).
+		if newState == kcmv1.ServiceStateDeployed && currentHash != "" &&
+			(currentHash != s.LastDeployedHash ||
+				sveltosDeployed && atDesired[serviceKey] && s.Version != specVersions[serviceKey]) {
 			s.LastDeployedHash = currentHash
 			s.Version = specVersions[serviceKey]
 		}
@@ -478,6 +481,69 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 	// transitioned nothing, the previous round may have left a stale count.
 	r.updateServicesInReadyStateCondition(serviceSet)
 	return pendingStamp, errs
+}
+
+// specVersionsByService indexes ServiceSet.Spec.Services versions by service key.
+func specVersionsByService(serviceSet *kcmv1.ServiceSet) map[client.ObjectKey]string {
+	specVersions := make(map[client.ObjectKey]string, len(serviceSet.Spec.Services))
+	for i := range serviceSet.Spec.Services {
+		svc := &serviceSet.Spec.Services[i]
+		specVersions[client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name}] = svc.Version
+	}
+	return specVersions
+}
+
+// mirrorVersionsFromArtifacts is mirrorSpecVersionsForDeployedHelm for the
+// paths that have not fetched the sveltos artifacts; it fetches them only
+// when there is something to stamp.
+func mirrorVersionsFromArtifacts(
+	ctx context.Context,
+	rgnClient client.Client,
+	serviceSet *kcmv1.ServiceSet,
+	specVersions map[client.ObjectKey]string,
+) error {
+	if !slices.ContainsFunc(serviceSet.Status.Services, func(s kcmv1.ServiceState) bool {
+		want := specVersions[client.ObjectKey{Namespace: s.Namespace, Name: s.Name}]
+		return s.Type == kcmv1.ServiceTypeHelm && s.State == kcmv1.ServiceStateDeployed && want != "" && s.Version != want
+	}) {
+		return nil
+	}
+
+	summary, cc, profileKind, profileName, profileCharts, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	if err != nil {
+		return fmt.Errorf("fetch sveltos artifacts: %w", err)
+	}
+	mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions,
+		releasesAtDesired(profileCharts, summary, cc, profileKind, profileName))
+	return nil
+}
+
+// mirrorSpecVersionsForDeployedHelm stamps Status.Version from spec for Helm
+// services sveltos reports Deployed at the desired release, when the verifier
+// renders no verdict. Without it nothing writes the field and
+// FilterServiceDependencies holds every dependent forever (KSM-207).
+func mirrorSpecVersionsForDeployedHelm(
+	serviceSet *kcmv1.ServiceSet,
+	specVersions map[client.ObjectKey]string,
+	atDesired map[client.ObjectKey]bool,
+) bool {
+	changed := false
+	for i := range serviceSet.Status.Services {
+		s := &serviceSet.Status.Services[i]
+		if s.Type != kcmv1.ServiceTypeHelm || s.State != kcmv1.ServiceStateDeployed {
+			continue
+		}
+
+		key := client.ObjectKey{Namespace: s.Namespace, Name: s.Name}
+		want := specVersions[key]
+		if want == "" || s.Version == want || !atDesired[key] {
+			continue
+		}
+
+		s.Version = want
+		changed = true
+	}
+	return changed
 }
 
 func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (ctrl.Result, error) {
@@ -1694,9 +1760,12 @@ func fillNotDeployedServices(serviceSet *kcmv1.ServiceSet, now func() time.Time)
 			continue
 		}
 		serviceSet.Status.Services = append(serviceSet.Status.Services, kcmv1.ServiceState{
-			Name:                    service.Name,
-			Namespace:               service.Namespace,
-			Template:                service.Template,
+			Name:      service.Name,
+			Namespace: service.Namespace,
+			Template:  service.Template,
+			// An empty Version reads as the template name in
+			// FilterServiceDependencies and would hold the dependents.
+			Version:                 service.Version,
 			State:                   kcmv1.ServiceStateNotDeployed,
 			LastStateTransitionTime: new(metav1.NewTime(now())),
 		})
