@@ -1038,6 +1038,12 @@ func GetServiceSetWithOperation(
 		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to get ServiceSet %s: %w", operationReq.ObjectKey, err)
 	}
 
+	if op == kcmv1.ServiceSetOperationUpdate {
+		if providerSpec.Name != serviceSet.Spec.Provider.Name {
+			return serviceSet, kcmv1.ServiceSetOperationDelete, nil
+		}
+	}
+
 	filteredServices, err := ResolveServicesToApply(
 		ctx, c, operationReq.SystemNamespace, operationReq.MCS, operationReq.CD, desiredServices, serviceSet,
 	)

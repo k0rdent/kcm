@@ -2716,15 +2716,29 @@ func (r *ClusterDeploymentReconciler) createOrUpdateServiceSet(
 	if err != nil {
 		return fmt.Errorf("failed to get ServiceSet %s: %w", serviceSetObjectKey.String(), err)
 	}
-	// Before the no-op return: an unchanged ServiceSet still carries services, and the
-	// version they are measured against can move under them - a cluster upgraded while
-	// a chain hop is in flight leaves that hop in place.
-	if err := r.validateServiceSetK8sCompatibility(ctx, cd, serviceSet); err != nil {
-		return err
+
+	// A delete operation returns the old ServiceSet unchanged, so validating it against
+	// the current template would block the deletion on a template that is being replaced.
+	if op != kcmv1.ServiceSetOperationDelete {
+		// Before the no-op return: an unchanged ServiceSet still carries services, and the
+		// version they are measured against can move under them - a cluster upgraded while
+		// a chain hop is in flight leaves that hop in place.
+		if err := r.validateServiceSetK8sCompatibility(ctx, cd, serviceSet); err != nil {
+			return err
+		}
 	}
 
 	if op == kcmv1.ServiceSetOperationNone {
 		return nil
+	}
+
+	if op == kcmv1.ServiceSetOperationDelete {
+		// Delete only the ServiceSet returned for this operation, not every ServiceSet
+		// owned by the ClusterDeployment: deleteServiceSets would also remove ServiceSets
+		// created for MultiClusterServices whose provider has not changed.
+		if err := client.IgnoreNotFound(r.MgmtClient.Delete(ctx, serviceSet)); err != nil {
+			return fmt.Errorf("failed to delete ServiceSet %s: %w", serviceSetObjectKey.String(), err)
+		}
 	}
 
 	return serviceset.NewProcessor(r.MgmtClient).CreateOrUpdateServiceSet(ctx, op, serviceSet)

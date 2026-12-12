@@ -82,7 +82,7 @@ func (p *Processor) CreateOrUpdateServiceSet(
 		}
 		l.V(1).Info("Successfully updated ServiceSet", "namespaced_name", serviceSetObjectKey)
 		return nil
-	case kcmv1.ServiceSetOperationNone:
+	case kcmv1.ServiceSetOperationNone, kcmv1.ServiceSetOperationDelete:
 		// no-op
 	}
 	return nil

@@ -1805,6 +1805,148 @@ func Test_GetServiceSetWithOperation_NoSpuriousUpdates(t *testing.T) {
 	}
 }
 
+func Test_GetServiceSetWithOperation_ProviderSwitch(t *testing.T) {
+	t.Parallel()
+
+	scheme := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(kcmv1.AddToScheme(scheme))
+
+	const (
+		cdNamespace = "test-ns"
+		cdName      = "test-cd"
+		oldProvider = "old-provider"
+		newProvider = "new-provider"
+	)
+
+	newClient := func(objs ...client.Object) client.Client {
+		return fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(objs...).
+			WithStatusSubresource(&kcmv1.ServiceSet{}).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
+			Build()
+	}
+
+	t.Run("switching the provider returns Delete without touching the stored ServiceSet", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		newProviderObj := &kcmv1.StateManagementProvider{Name: newProvider}
+		existingServiceSet := &kcmv1.ServiceSet{
+			ObjectMeta: metav1.ObjectMeta{Name: cdName, Namespace: cdNamespace},
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the returned ServiceSet must be the stored one, unchanged")
+	})
+
+	t.Run("recreation under the new provider settles back to None", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		newProviderObj := &kcmv1.StateManagementProvider{Name: newProvider}
+		existingServiceSet := &kcmv1.ServiceSet{
+			ObjectMeta: metav1.ObjectMeta{Name: cdName, Namespace: cdNamespace},
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		// Mirrors what the controllers do: delete the old ServiceSet on a Delete result.
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		require.NoError(t, cl.Delete(t.Context(), serviceSet))
+
+		// Next reconcile sees no ServiceSet and recreates it under the new provider.
+		serviceSet, op, err = GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationCreate, op)
+		require.NoError(t, NewProcessor(cl).CreateOrUpdateServiceSet(t.Context(), op, serviceSet))
+
+		// Settles: no further switch is detected once recreated under the new provider.
+		_, op, err = GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+	})
+
+	t.Run("blank provider name on the spec is equivalent to the explicit default name on the ServiceSet", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				// Provider.Name left blank: resolves to kubeutil.DefaultStateManagementProvider.
+			},
+		}
+		defaultProviderObj := &kcmv1.StateManagementProvider{Name: kubeutil.DefaultStateManagementProvider}
+		existingServiceSet := &kcmv1.ServiceSet{
+			ObjectMeta: metav1.ObjectMeta{Name: cdName, Namespace: cdNamespace},
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider},
+			},
+		}
+
+		cl := newClient(cd, defaultProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.NotEqual(t, kcmv1.ServiceSetOperationDelete, op, "a blank provider name must not be treated as a switch away from the default provider")
+	})
+}
+
 func Test_FilterServiceDependencies_Order(t *testing.T) {
 	t.Parallel()
 
@@ -2563,8 +2705,12 @@ func Test_GetServiceSetWithOperation_DependencyOrder(t *testing.T) {
 			serviceSet := &kcmv1.ServiceSet{
 				Name:      cdName,
 				Namespace: cdNamespace,
-				Spec:      kcmv1.ServiceSetSpec{Cluster: cdName, Services: tc.spec},
-				Status:    kcmv1.ServiceSetStatus{Services: tc.status},
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: providerName},
+					Services: tc.spec,
+				},
+				Status: kcmv1.ServiceSetStatus{Services: tc.status},
 			}
 
 			objects := []client.Object{cd, provider, serviceSet}
