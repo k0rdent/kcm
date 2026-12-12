@@ -1400,7 +1400,7 @@ var _ = Describe("ClusterDeployment Controller", Ordered, func() {
 				Spec: kcmv1.ServiceSetSpec{
 					Cluster:             clusterName,
 					MultiClusterService: mcs,
-					Provider:            kcmv1.StateManagementProviderConfig{Name: "dummy"},
+					Provider:            kcmv1.ServiceSetProviderConfig{Name: "dummy"},
 				},
 			}
 		}
@@ -2327,7 +2327,7 @@ func Test_updateServices_k8sConstraintOnUpgradeChain(t *testing.T) {
 			// A is deployed; without that the hop counts as in flight and is not picked.
 			serviceSet := &kcmv1.ServiceSet{
 				Namespace: namespace, Name: cdName,
-				Spec:   kcmv1.ServiceSetSpec{Cluster: cdName, Services: stored},
+				Spec:   kcmv1.ServiceSetSpec{Cluster: cdName, Services: stored, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}},
 				Status: kcmv1.ServiceSetStatus{Services: deployed},
 			}
 			provider := &kcmv1.StateManagementProvider{
@@ -2447,7 +2447,7 @@ func Test_updateServices_k8sConstraintOnUnchangedServiceSet(t *testing.T) {
 	}
 	serviceSet := &kcmv1.ServiceSet{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Services: []kcmv1.ServiceWithValues{{
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}, Services: []kcmv1.ServiceWithValues{{
 			Name: svcName, Namespace: svcNs, Template: "tpl-a", Version: "1.0.0",
 		}}},
 		Status: kcmv1.ServiceSetStatus{Services: []kcmv1.ServiceState{{
@@ -2547,7 +2547,7 @@ func Test_updateServices_k8sConstraintUnreadableOnUpgradeChain(t *testing.T) {
 	}
 	serviceSet := &kcmv1.ServiceSet{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Services: []kcmv1.ServiceWithValues{{
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}, Services: []kcmv1.ServiceWithValues{{
 			Name: svcName, Namespace: svcNs, Template: "tpl-a", Version: "1.0.0",
 		}}},
 		Status: kcmv1.ServiceSetStatus{Services: []kcmv1.ServiceState{{
