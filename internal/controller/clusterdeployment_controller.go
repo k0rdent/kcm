@@ -2701,15 +2701,29 @@ func (r *ClusterDeploymentReconciler) createOrUpdateServiceSet(
 	if err != nil {
 		return fmt.Errorf("failed to get ServiceSet %s: %w", serviceSetObjectKey.String(), err)
 	}
-	// Before the no-op return: an unchanged ServiceSet still carries services, and the
-	// version they are measured against can move under them - a cluster upgraded while
-	// a chain hop is in flight leaves that hop in place.
+
+	// For a delete operation (a provider switch), serviceSet is the built replacement,
+	// not the old object: validating it checks what recreation will actually deploy,
+	// so a switch is not authorized only to have the replacement fail this check on
+	// the next reconcile. Before the no-op return otherwise: an unchanged ServiceSet
+	// still carries services, and the version they are measured against can move
+	// under them - a cluster upgraded while a chain hop is in flight leaves that hop
+	// in place.
 	if err := r.validateServiceSetK8sCompatibility(ctx, cd, serviceSet); err != nil {
 		return err
 	}
 
 	if op == kcmv1.ServiceSetOperationNone {
 		return nil
+	}
+
+	if op == kcmv1.ServiceSetOperationDelete {
+		// Delete only the ServiceSet returned for this operation, not every ServiceSet
+		// owned by the ClusterDeployment: deleteServiceSets would also remove ServiceSets
+		// created for MultiClusterServices whose provider has not changed.
+		if err := client.IgnoreNotFound(r.MgmtClient.Delete(ctx, serviceSet)); err != nil {
+			return fmt.Errorf("failed to delete ServiceSet %s: %w", serviceSetObjectKey.String(), err)
+		}
 	}
 
 	return serviceset.NewProcessor(r.MgmtClient).CreateOrUpdateServiceSet(ctx, op, serviceSet)

@@ -2884,3 +2884,249 @@ func Test_okToReconcileServiceSet_resolvesOncePerNamespace(t *testing.T) {
 		t.Fatalf("expected ServiceTemplate Gets per namespace %v, got %v", want, templateGets)
 	}
 }
+
+// Test_createOrUpdateServiceSet_providerSwitch exercises createOrUpdateServiceSet's delete-then-
+// recreate path end to end, for both a self-managing MultiClusterService and one targeting a
+// matching ClusterDeployment: the first call must delete the old ServiceSet (its provider no
+// longer matches desired), and the next call, run as the following reconcile would, must recreate
+// it under the new provider with the desired services. An unrelated ServiceSet must survive both
+// calls untouched.
+func Test_createOrUpdateServiceSet_providerSwitch(t *testing.T) {
+	const (
+		sysNS        = "kcm-system"
+		cdName       = "switch-cd"
+		cdNamespace  = "test-ns"
+		oldProvider  = "old-provider"
+		newProvider  = "new-provider"
+		svcName      = "svc"
+		svcNamespace = "default"
+		tmplName     = "tmpl"
+	)
+
+	selector := &metav1.LabelSelector{MatchLabels: map[string]string{"test-selector": "true"}}
+	readyProvider := &kcmv1.StateManagementProvider{
+		Name:   newProvider,
+		Spec:   kcmv1.StateManagementProviderSpec{Selector: selector},
+		Status: kcmv1.StateManagementProviderStatus{Ready: true},
+	}
+	desiredServices := []kcmv1.Service{
+		{Name: svcName, Namespace: svcNamespace, Template: tmplName},
+	}
+
+	newClient := func(objs ...client.Object) client.Client {
+		return fake.NewClientBuilder().
+			WithScheme(testscheme.Scheme).
+			WithObjects(objs...).
+			WithStatusSubresource(&kcmv1.ServiceSet{}).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
+			Build()
+	}
+
+	runSwitchAndRecreate := func(t *testing.T, r *MultiClusterServiceReconciler, mcs *kcmv1.MultiClusterService, cd *kcmv1.ClusterDeployment, ssetKey client.ObjectKey) *kcmv1.ServiceSet {
+		t.Helper()
+
+		if err := r.createOrUpdateServiceSet(t.Context(), mcs, cd); err != nil {
+			t.Fatalf("expected no error on the switch's delete step, got: %v", err)
+		}
+		if err := r.Client.Get(t.Context(), ssetKey, new(kcmv1.ServiceSet)); !apierrors.IsNotFound(err) {
+			t.Fatalf("expected the old ServiceSet to be deleted, got err: %v", err)
+		}
+
+		// The following reconcile (triggered by the ServiceSet deletion) recreates it.
+		if err := r.createOrUpdateServiceSet(t.Context(), mcs, cd); err != nil {
+			t.Fatalf("expected no error recreating the ServiceSet, got: %v", err)
+		}
+		recreated := new(kcmv1.ServiceSet)
+		if err := r.Client.Get(t.Context(), ssetKey, recreated); err != nil {
+			t.Fatalf("expected the ServiceSet to be recreated, got err: %v", err)
+		}
+		return recreated
+	}
+
+	t.Run("self-management", func(t *testing.T) {
+		mcs := &kcmv1.MultiClusterService{
+			Name: "mcs-self-switch",
+			Spec: kcmv1.MultiClusterServiceSpec{
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: desiredServices,
+				},
+			},
+		}
+		ssetKey := serviceset.ObjectKey(sysNS, nil, mcs)
+		existing := &kcmv1.ServiceSet{
+			Name: ssetKey.Name, Namespace: ssetKey.Namespace,
+			Spec: kcmv1.ServiceSetSpec{
+				MultiClusterService: mcs.Name,
+				Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider, SelfManagement: true},
+				Services: []kcmv1.ServiceWithValues{
+					{Name: svcName, Namespace: svcNamespace, Template: tmplName, Version: tmplName},
+				},
+			},
+		}
+		tmpl := &kcmv1.ServiceTemplate{Name: tmplName, Namespace: sysNS, Spec: kcmv1.ServiceTemplateSpec{Version: "1.0.0"}, Status: kcmv1.ServiceTemplateStatus{TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}}}}
+
+		// An unrelated ServiceSet (a different MultiClusterService, unaffected by this switch)
+		// must still be there afterwards.
+		otherMCS := &kcmv1.MultiClusterService{Name: "other-mcs"}
+		otherSSetKey := serviceset.ObjectKey(sysNS, nil, otherMCS)
+		other := &kcmv1.ServiceSet{
+			Name: otherSSetKey.Name, Namespace: otherSSetKey.Namespace,
+			Spec: kcmv1.ServiceSetSpec{
+				MultiClusterService: otherMCS.Name,
+				Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider, SelfManagement: true},
+			},
+		}
+
+		cl := newClient(mcs, readyProvider.DeepCopy(), existing, tmpl, other)
+		r := &MultiClusterServiceReconciler{Client: cl, SystemNamespace: sysNS}
+
+		recreated := runSwitchAndRecreate(t, r, mcs, nil, ssetKey)
+		if recreated.Spec.Provider.Name != newProvider {
+			t.Fatalf("expected provider %s, got %s", newProvider, recreated.Spec.Provider.Name)
+		}
+		if !recreated.Spec.Provider.SelfManagement {
+			t.Fatal("expected SelfManagement to be preserved across the switch")
+		}
+		if len(recreated.Spec.Services) != 1 || recreated.Spec.Services[0].Name != svcName {
+			t.Fatalf("expected the recreated ServiceSet to carry the desired service, got %+v", recreated.Spec.Services)
+		}
+
+		if err := cl.Get(t.Context(), otherSSetKey, new(kcmv1.ServiceSet)); err != nil {
+			t.Fatalf("expected the unrelated ServiceSet to be untouched, got err: %v", err)
+		}
+	})
+
+	t.Run("per-cluster", func(t *testing.T) {
+		matchingLabels := map[string]string{"test": "true"}
+		cd := &kcmv1.ClusterDeployment{Name: cdName, Namespace: cdNamespace, Labels: matchingLabels}
+		mcs := &kcmv1.MultiClusterService{
+			Name: "mcs-per-cluster-switch",
+			Spec: kcmv1.MultiClusterServiceSpec{
+				ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: desiredServices,
+				},
+			},
+		}
+		ssetKey := serviceset.ObjectKey(sysNS, cd, mcs)
+		existing := &kcmv1.ServiceSet{
+			Name: ssetKey.Name, Namespace: ssetKey.Namespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:             cd.Name,
+				MultiClusterService: mcs.Name,
+				Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				Services: []kcmv1.ServiceWithValues{
+					{Name: svcName, Namespace: svcNamespace, Template: tmplName, Version: tmplName},
+				},
+			},
+		}
+		tmpl := &kcmv1.ServiceTemplate{Name: tmplName, Namespace: cdNamespace, Spec: kcmv1.ServiceTemplateSpec{Version: "1.0.0"}, Status: kcmv1.ServiceTemplateStatus{TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}}}}
+
+		// A ServiceSet for a different ClusterDeployment under the same MultiClusterService
+		// must survive the switch untouched.
+		otherCD := &kcmv1.ClusterDeployment{Name: "other-cd", Namespace: cdNamespace, Labels: matchingLabels}
+		otherSSetKey := serviceset.ObjectKey(sysNS, otherCD, mcs)
+		other := &kcmv1.ServiceSet{
+			Name: otherSSetKey.Name, Namespace: otherSSetKey.Namespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:             otherCD.Name,
+				MultiClusterService: mcs.Name,
+				Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, mcs, readyProvider.DeepCopy(), existing, tmpl, other)
+		r := &MultiClusterServiceReconciler{Client: cl, SystemNamespace: sysNS}
+
+		recreated := runSwitchAndRecreate(t, r, mcs, cd, ssetKey)
+		if recreated.Spec.Provider.Name != newProvider {
+			t.Fatalf("expected provider %s, got %s", newProvider, recreated.Spec.Provider.Name)
+		}
+		if recreated.Spec.Cluster != cd.Name {
+			t.Fatalf("expected Cluster %s, got %s", cd.Name, recreated.Spec.Cluster)
+		}
+		if len(recreated.Spec.Services) != 1 || recreated.Spec.Services[0].Name != svcName {
+			t.Fatalf("expected the recreated ServiceSet to carry the desired service, got %+v", recreated.Spec.Services)
+		}
+
+		if err := cl.Get(t.Context(), otherSSetKey, new(kcmv1.ServiceSet)); err != nil {
+			t.Fatalf("expected the unrelated ClusterDeployment's ServiceSet to be untouched, got err: %v", err)
+		}
+	})
+
+	t.Run("finalizer delays deletion until it is removed", func(t *testing.T) {
+		mcs := &kcmv1.MultiClusterService{
+			Name: "mcs-self-switch-finalizer",
+			Spec: kcmv1.MultiClusterServiceSpec{
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: desiredServices,
+				},
+			},
+		}
+		ssetKey := serviceset.ObjectKey(sysNS, nil, mcs)
+		existing := &kcmv1.ServiceSet{
+			Name: ssetKey.Name, Namespace: ssetKey.Namespace,
+			Spec: kcmv1.ServiceSetSpec{
+				MultiClusterService: mcs.Name,
+				Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider, SelfManagement: true},
+				Services: []kcmv1.ServiceWithValues{
+					{Name: svcName, Namespace: svcNamespace, Template: tmplName, Version: tmplName},
+				},
+			},
+			// As the Sveltos adapter sets in a real cluster: deletion must stay pending
+			// until this is removed.
+			Finalizers: []string{kcmv1.ServiceSetFinalizer},
+		}
+		tmpl := &kcmv1.ServiceTemplate{Name: tmplName, Namespace: sysNS, Spec: kcmv1.ServiceTemplateSpec{Version: "1.0.0"}, Status: kcmv1.ServiceTemplateStatus{TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}}}}
+
+		cl := newClient(mcs, readyProvider.DeepCopy(), existing, tmpl)
+		r := &MultiClusterServiceReconciler{Client: cl, SystemNamespace: sysNS}
+
+		if err := r.createOrUpdateServiceSet(t.Context(), mcs, nil); err != nil {
+			t.Fatalf("expected no error on the switch's delete step, got: %v", err)
+		}
+		terminating := new(kcmv1.ServiceSet)
+		if err := cl.Get(t.Context(), ssetKey, terminating); err != nil {
+			t.Fatalf("expected the ServiceSet to still exist while its finalizer is in place, got err: %v", err)
+		}
+		if terminating.DeletionTimestamp.IsZero() {
+			t.Fatal("expected the ServiceSet to be marked for deletion")
+		}
+
+		// A reconcile while deletion is still pending on the finalizer must not error, nor
+		// try to recreate the ServiceSet while the old one is still terminating.
+		if err := r.createOrUpdateServiceSet(t.Context(), mcs, nil); err != nil {
+			t.Fatalf("expected no error while deletion is still pending on the finalizer, got: %v", err)
+		}
+		// Re-fetch: that reconcile re-issues the Delete, which bumps resourceVersion even
+		// though the object does not otherwise change, so the earlier copy is now stale.
+		if err := cl.Get(t.Context(), ssetKey, terminating); err != nil {
+			t.Fatalf("expected the terminating ServiceSet to still be there, got err: %v", err)
+		}
+
+		// The adapter finishes its cleanup and removes the finalizer, letting the deletion complete.
+		terminating.Finalizers = nil
+		if err := cl.Update(t.Context(), terminating); err != nil {
+			t.Fatalf("failed to remove the finalizer: %v", err)
+		}
+		if err := cl.Get(t.Context(), ssetKey, new(kcmv1.ServiceSet)); !apierrors.IsNotFound(err) {
+			t.Fatalf("expected the ServiceSet to be gone once its finalizer is removed, got err: %v", err)
+		}
+
+		// The following reconcile recreates it under the new provider.
+		if err := r.createOrUpdateServiceSet(t.Context(), mcs, nil); err != nil {
+			t.Fatalf("expected no error recreating the ServiceSet, got: %v", err)
+		}
+		recreated := new(kcmv1.ServiceSet)
+		if err := cl.Get(t.Context(), ssetKey, recreated); err != nil {
+			t.Fatalf("expected the ServiceSet to be recreated, got err: %v", err)
+		}
+		if recreated.Spec.Provider.Name != newProvider {
+			t.Fatalf("expected provider %s, got %s", newProvider, recreated.Spec.Provider.Name)
+		}
+	})
+}

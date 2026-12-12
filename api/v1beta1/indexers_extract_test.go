@@ -261,7 +261,7 @@ func TestExtractServiceSetMultiClusterService(t *testing.T) {
 }
 
 func TestExtractServiceSetProvider(t *testing.T) {
-	ss := &ServiceSet{Spec: ServiceSetSpec{Provider: StateManagementProviderConfig{Name: "provider1"}}}
+	ss := &ServiceSet{Spec: ServiceSetSpec{Provider: ServiceSetProviderConfig{Name: "provider1"}}}
 	if got := ExtractServiceSetProvider(ss); !reflect.DeepEqual(got, []string{"provider1"}) {
 		t.Errorf("got %v, want [provider1]", got)
 	}

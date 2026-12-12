@@ -635,7 +635,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 				Labels:       testLabel,
 				Spec: kcmv1.ServiceSetSpec{
 					Cluster: clusterDeployment.Name,
-					Provider: kcmv1.StateManagementProviderConfig{
+					Provider: kcmv1.ServiceSetProviderConfig{
 						Name: stateManagementProvider.Name,
 					},
 				},
@@ -1513,7 +1513,7 @@ func prepareServiceSet(namespace, providerName, clusterName string) kcmv1.Servic
 		Finalizers:   []string{kcmv1.ServiceSetFinalizer},
 		Spec: kcmv1.ServiceSetSpec{
 			Cluster: clusterName,
-			Provider: kcmv1.StateManagementProviderConfig{
+			Provider: kcmv1.ServiceSetProviderConfig{
 				Name: providerName,
 			},
 		},

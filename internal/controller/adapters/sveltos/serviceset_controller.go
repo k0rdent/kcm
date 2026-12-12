@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"path"
 	"reflect"
 	"slices"
@@ -39,7 +38,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/json"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -57,6 +55,7 @@ import (
 	pollerutil "github.com/K0rdent/kcm/internal/util/poller"
 	ratelimitutil "github.com/K0rdent/kcm/internal/util/ratelimit"
 	schemeutil "github.com/K0rdent/kcm/internal/util/scheme"
+	sveltosconfigutil "github.com/K0rdent/kcm/internal/util/sveltosconfig"
 )
 
 const (
@@ -76,31 +75,6 @@ var (
 	errBuildPolicyRefsFailed        = errors.New("failed to build policy refs")
 	errNoMatchingClusters           = errors.New("no matching clusters for ServiceSet")
 )
-
-type profileConfig struct {
-	// KSM specific configuration
-	// Priority is the priority of the Profile.
-	Priority *int32 `json:"priority,omitempty"`
-
-	// MaxConsecutiveFailures defines how many install/upgrade attempts
-	// sveltos will take before giving up. After this many consecutive failures,
-	// the deployment will be considered failed, and Sveltos will stop retrying.
-	MaxConsecutiveFailures *uint `json:"maxConsecutiveFailures,omitempty"`
-
-	// DriftIgnore is a list of [github.com/projectsveltos/libsveltos/api/v1beta1.PatchSelector] to ignore
-	// when checking for drift.
-	DriftIgnore []libsveltosv1beta1.PatchSelector `json:"driftIgnore,omitempty"`
-
-	StopMatchingBehavior string                                       `json:"stopMatchingBehavior,omitempty"`
-	SyncMode             string                                       `json:"syncMode,omitempty"`
-	TemplateResourceRefs []addoncontrollerv1beta1.TemplateResourceRef `json:"templateResourceRefs,omitempty"`
-	PolicyRefs           []addoncontrollerv1beta1.PolicyRef           `json:"policyRefs,omitempty"`
-	DriftExclusions      []libsveltosv1beta1.DriftExclusion           `json:"driftExclusions,omitempty"`
-	Patches              []libsveltosv1beta1.Patch                    `json:"patches,omitempty"`
-	PatchesFrom          []addoncontrollerv1beta1.ValueFrom           `json:"patchesFrom,omitempty"`
-	ContinueOnError      bool                                         `json:"continueOnError,omitempty"`
-	StopOnConflict       bool                                         `json:"stopOnConflict,omitempty"`
-}
 
 // ServiceSetReconciler reconciles a ServiceSet object and produces
 // [github.com/projectsveltos/addon-controller/api/v1beta1.Profile] objects.
@@ -1573,22 +1547,22 @@ func convertHelmOptions(options *kcmv1.ServiceHelmOptions) *addoncontrollerv1bet
 }
 
 // buildProfileSpec converts raw JSON configuration to [github.com/projectsveltos/addon-controller/api/v1beta1.Spec].
-// This conversion is done using intermediate structure [profileConfig] which defines additional configuration fields
-// along with mirroring [github.com/projectsveltos/addon-controller/api/v1beta1.Spec] fields. This is done to,
-// first, support [github.com/projectsveltos/addon-controller/api/v1beta1.Spec] fields and, second, allow additional
-// configuration.
+// This conversion is done using intermediate structure [sveltosconfigutil.ProfileConfig] which defines additional
+// configuration fields along with mirroring [github.com/projectsveltos/addon-controller/api/v1beta1.Spec] fields.
+// This is done to, first, support [github.com/projectsveltos/addon-controller/api/v1beta1.Spec] fields and, second,
+// allow additional configuration. [sveltosconfigutil.ProfileConfig] is shared with the serviceset package's
+// provider-switch preflight so it decodes a candidate config exactly as this does.
 func buildProfileSpec(config *apiextv1.JSON) (*addoncontrollerv1beta1.Spec, error) {
 	spec := new(addoncontrollerv1beta1.Spec)
 	if config == nil {
 		return spec, errEmptyConfig
 	}
-	params := new(profileConfig)
-	err := json.Unmarshal(config.Raw, params)
+	params, err := sveltosconfigutil.DecodeConfig(config)
 	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
+		return nil, err
 	}
 
-	tier, err := priorityToTier(pointerutil.Deref(params.Priority, int32(defaultTier)))
+	tier, err := sveltosconfigutil.PriorityToTier(pointerutil.Deref(params.Priority, int32(defaultTier)))
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert priority to tier: %w", err)
 	}
@@ -1658,19 +1632,6 @@ func applyProfileSpecDefaults(spec *addoncontrollerv1beta1.Spec) {
 			spec.KustomizationRefs[i].DeploymentType = addoncontrollerv1beta1.DeploymentTypeRemote
 		}
 	}
-}
-
-// priorityToTier converts priority value to Sveltos tier value.
-func priorityToTier(priority int32) (int32, error) {
-	var mini int32 = 1
-	maxi := math.MaxInt32 - mini
-
-	// This check is needed because Sveltos asserts a min value of 1 on tier.
-	if priority >= mini && priority <= maxi {
-		return math.MaxInt32 - priority, nil
-	}
-
-	return 0, fmt.Errorf("invalid value %d, priority has to be between %d and %d", priority, mini, maxi)
 }
 
 // fillNotDeployedServices fills [github.com/K0rdent/kcm/api/v1beta1.ServiceSet] status for

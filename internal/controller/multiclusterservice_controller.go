@@ -758,6 +758,12 @@ func (r *MultiClusterServiceReconciler) createOrUpdateServiceSet(
 		return nil
 	}
 
+	if op == kcmv1.ServiceSetOperationDelete {
+		if err := client.IgnoreNotFound(r.Client.Delete(ctx, serviceSet)); err != nil {
+			return fmt.Errorf("failed to delete ServiceSet %s: %w", serviceSetObjectKey.String(), err)
+		}
+	}
+
 	return serviceset.NewProcessor(r.Client).CreateOrUpdateServiceSet(ctx, op, serviceSet)
 }
 

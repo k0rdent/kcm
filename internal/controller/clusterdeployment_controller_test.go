@@ -1400,7 +1400,7 @@ var _ = Describe("ClusterDeployment Controller", Ordered, func() {
 				Spec: kcmv1.ServiceSetSpec{
 					Cluster:             clusterName,
 					MultiClusterService: mcs,
-					Provider:            kcmv1.StateManagementProviderConfig{Name: "dummy"},
+					Provider:            kcmv1.ServiceSetProviderConfig{Name: "dummy"},
 				},
 			}
 		}
@@ -2327,7 +2327,7 @@ func Test_updateServices_k8sConstraintOnUpgradeChain(t *testing.T) {
 			// A is deployed; without that the hop counts as in flight and is not picked.
 			serviceSet := &kcmv1.ServiceSet{
 				Namespace: namespace, Name: cdName,
-				Spec:   kcmv1.ServiceSetSpec{Cluster: cdName, Services: stored},
+				Spec:   kcmv1.ServiceSetSpec{Cluster: cdName, Services: stored, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}},
 				Status: kcmv1.ServiceSetStatus{Services: deployed},
 			}
 			provider := &kcmv1.StateManagementProvider{
@@ -2447,7 +2447,7 @@ func Test_updateServices_k8sConstraintOnUnchangedServiceSet(t *testing.T) {
 	}
 	serviceSet := &kcmv1.ServiceSet{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Services: []kcmv1.ServiceWithValues{{
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}, Services: []kcmv1.ServiceWithValues{{
 			Name: svcName, Namespace: svcNs, Template: "tpl-a", Version: "1.0.0",
 		}}},
 		Status: kcmv1.ServiceSetStatus{Services: []kcmv1.ServiceState{{
@@ -2547,7 +2547,7 @@ func Test_updateServices_k8sConstraintUnreadableOnUpgradeChain(t *testing.T) {
 	}
 	serviceSet := &kcmv1.ServiceSet{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Services: []kcmv1.ServiceWithValues{{
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName, Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider}, Services: []kcmv1.ServiceWithValues{{
 			Name: svcName, Namespace: svcNs, Template: "tpl-a", Version: "1.0.0",
 		}}},
 		Status: kcmv1.ServiceSetStatus{Services: []kcmv1.ServiceState{{
@@ -2593,6 +2593,125 @@ func Test_updateServices_k8sConstraintUnreadableOnUpgradeChain(t *testing.T) {
 	}
 	if got := stored.Spec.Services[0].Template; got != "tpl-a" {
 		t.Fatalf("expected the ServiceSet to be left alone, got: %s", got)
+	}
+}
+
+// Test_ClusterDeploymentReconciler_createOrUpdateServiceSet_providerSwitch exercises
+// createOrUpdateServiceSet's delete-then-recreate path end to end for a ClusterDeployment: the
+// first call must delete the old ServiceSet (its provider no longer matches desired); a finalizer,
+// as the Sveltos adapter sets in a real cluster, delays that deletion from actually completing
+// until it is removed, and a reconcile in between must neither error nor try to recreate the
+// ServiceSet while it is still terminating. Only once the finalizer is gone does the next
+// reconcile recreate the ServiceSet under the new provider with the desired services. An unrelated
+// ServiceSet must survive every call untouched.
+func Test_ClusterDeploymentReconciler_createOrUpdateServiceSet_providerSwitch(t *testing.T) {
+	const (
+		namespace    = "test-ns"
+		cdName       = "switch-cd"
+		oldProvider  = "old-provider"
+		newProvider  = "new-provider"
+		svcName      = "svc"
+		svcNamespace = "default"
+		tmplName     = "tmpl"
+	)
+
+	cd := &kcmv1.ClusterDeployment{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv1.ClusterDeploymentSpec{
+			ServiceSpec: kcmv1.ServiceSpec{
+				Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				Services: []kcmv1.Service{{Name: svcName, Namespace: svcNamespace, Template: tmplName}},
+			},
+		},
+	}
+	readyProvider := &kcmv1.StateManagementProvider{
+		Name: newProvider,
+		Spec: kcmv1.StateManagementProviderSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"test-selector": "true"}},
+		},
+		Status: kcmv1.StateManagementProviderStatus{Ready: true},
+	}
+	tmpl := &kcmv1.ServiceTemplate{Namespace: namespace, Name: tmplName, Spec: kcmv1.ServiceTemplateSpec{Version: "1.0.0"}, Status: kcmv1.ServiceTemplateStatus{TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}}}}
+
+	ssetKey := crclient.ObjectKeyFromObject(cd)
+	existing := &kcmv1.ServiceSet{
+		Namespace: ssetKey.Namespace, Name: ssetKey.Name,
+		Spec: kcmv1.ServiceSetSpec{
+			Cluster:  cdName,
+			Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			Services: []kcmv1.ServiceWithValues{{Name: svcName, Namespace: svcNamespace, Template: tmplName, Version: tmplName}},
+		},
+		Finalizers: []string{kcmv1.ServiceSetFinalizer},
+	}
+
+	// An unrelated ServiceSet, for a different ClusterDeployment whose provider has not
+	// changed, must survive every call below untouched.
+	otherCD := &kcmv1.ClusterDeployment{Namespace: namespace, Name: "other-cd"}
+	otherKey := crclient.ObjectKeyFromObject(otherCD)
+	other := &kcmv1.ServiceSet{
+		Namespace: otherKey.Namespace, Name: otherKey.Name,
+		Spec: kcmv1.ServiceSetSpec{Cluster: otherCD.Name, Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider}},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(testscheme.Scheme).
+		WithObjects(cd, readyProvider, tmpl, existing, other).
+		WithStatusSubresource(&kcmv1.ServiceSet{}).
+		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+		Build()
+
+	r := &ClusterDeploymentReconciler{MgmtClient: c, SystemNamespace: namespace}
+
+	if err := r.createOrUpdateServiceSet(t.Context(), cd); err != nil {
+		t.Fatalf("expected no error on the switch's delete step, got: %v", err)
+	}
+
+	// The finalizer blocks the actual removal: the object is still there, now terminating.
+	terminating := new(kcmv1.ServiceSet)
+	if err := c.Get(t.Context(), ssetKey, terminating); err != nil {
+		t.Fatalf("expected the ServiceSet to still exist while its finalizer is in place, got err: %v", err)
+	}
+	if terminating.DeletionTimestamp.IsZero() {
+		t.Fatal("expected the ServiceSet to be marked for deletion")
+	}
+
+	// A reconcile while deletion is still pending on the finalizer must not error, nor try to
+	// recreate the ServiceSet while the old one is still terminating.
+	if err := r.createOrUpdateServiceSet(t.Context(), cd); err != nil {
+		t.Fatalf("expected no error while deletion is still pending on the finalizer, got: %v", err)
+	}
+	// Re-fetch: that reconcile re-issues the Delete, which bumps resourceVersion even though
+	// the object does not otherwise change, so the earlier copy is now stale.
+	if err := c.Get(t.Context(), ssetKey, terminating); err != nil {
+		t.Fatalf("expected the terminating ServiceSet to still be there, got err: %v", err)
+	}
+
+	// The adapter finishes its cleanup and removes the finalizer, letting the deletion complete.
+	terminating.Finalizers = nil
+	if err := c.Update(t.Context(), terminating); err != nil {
+		t.Fatalf("failed to remove the finalizer: %v", err)
+	}
+	if err := c.Get(t.Context(), ssetKey, new(kcmv1.ServiceSet)); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected the ServiceSet to be gone once its finalizer is removed, got err: %v", err)
+	}
+
+	// The following reconcile recreates it under the new provider.
+	if err := r.createOrUpdateServiceSet(t.Context(), cd); err != nil {
+		t.Fatalf("expected no error recreating the ServiceSet, got: %v", err)
+	}
+	recreated := new(kcmv1.ServiceSet)
+	if err := c.Get(t.Context(), ssetKey, recreated); err != nil {
+		t.Fatalf("expected the ServiceSet to be recreated, got err: %v", err)
+	}
+	if recreated.Spec.Provider.Name != newProvider {
+		t.Fatalf("expected provider %s, got %s", newProvider, recreated.Spec.Provider.Name)
+	}
+	if len(recreated.Spec.Services) != 1 || recreated.Spec.Services[0].Name != svcName {
+		t.Fatalf("expected the recreated ServiceSet to carry the desired service, got %+v", recreated.Spec.Services)
+	}
+
+	if err := c.Get(t.Context(), otherKey, new(kcmv1.ServiceSet)); err != nil {
+		t.Fatalf("expected the unrelated ServiceSet to be untouched, got err: %v", err)
 	}
 }
 

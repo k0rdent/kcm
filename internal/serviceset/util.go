@@ -32,11 +32,13 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
+	sveltosconfigutil "github.com/K0rdent/kcm/internal/util/sveltosconfig"
 )
 
 // SelfManagementClusterReference returns the ObjectReference identifying the
@@ -937,6 +939,123 @@ type OperationRequisites struct {
 	SystemNamespace string
 }
 
+// ErrProviderSwitchPending is returned by [GetServiceSetWithOperation] when a
+// provider switch was requested but cannot proceed yet. The caller's reconcile
+// should fail with this error (rather than treat it as a no-op) so it is retried.
+var ErrProviderSwitchPending = errors.New("provider switch pending")
+
+// firstBlockedStoredService returns the first service in stored that is,
+// directly or transitively through DependsOn, blocked by a disabled service
+// in desired - that disabled service is the second return value - if any.
+//
+// A disabled service is kept in Spec.Services without being reconciled
+// further (it stays deployed at its last version, see the "skip disabled
+// services" case in ResolveServicesToApply); a service that depends on it
+// is therefore "locked" by FilterServiceDependencies and ordinarily kept at
+// its current version by BuildServicesList carrying it over from the stored
+// spec. Recreating the ServiceSet from scratch under the new provider has no
+// such carryover to fall back on - the fresh replacement starts with no
+// stored services at all - so a locked service would be dropped outright
+// rather than merely held back, even when it is not itself disabled.
+func firstBlockedStoredService(stored []kcmv1.ServiceWithValues, desired []kcmv1.Service) (kcmv1.ServiceWithValues, kcmv1.Service, bool) {
+	disabled := make(map[client.ObjectKey]struct{}, len(desired))
+	dependsOn := make(map[client.ObjectKey][]client.ObjectKey, len(desired))
+	desiredByKey := make(map[client.ObjectKey]kcmv1.Service, len(desired))
+	for _, d := range desired {
+		key := ServiceKey(d.Namespace, d.Name)
+		desiredByKey[key] = d
+		if d.Disable {
+			disabled[key] = struct{}{}
+		}
+		for _, dep := range d.DependsOn {
+			dependsOn[key] = append(dependsOn[key], ServiceKey(dep.Namespace, dep.Name))
+		}
+	}
+
+	// blockedBy reports the disabled service that start depends on, directly
+	// or transitively. visited guards against a dependency cycle; DependsOn
+	// is not expected to contain one, but this must never hang if it does.
+	var blockedBy func(start client.ObjectKey, visited map[client.ObjectKey]struct{}) (client.ObjectKey, bool)
+	blockedBy = func(start client.ObjectKey, visited map[client.ObjectKey]struct{}) (client.ObjectKey, bool) {
+		if _, ok := disabled[start]; ok {
+			return start, true
+		}
+		if _, ok := visited[start]; ok {
+			return client.ObjectKey{}, false
+		}
+		visited[start] = struct{}{}
+		for _, dep := range dependsOn[start] {
+			if k, ok := blockedBy(dep, visited); ok {
+				return k, true
+			}
+		}
+		return client.ObjectKey{}, false
+	}
+
+	for _, s := range stored {
+		key := ServiceKey(s.Namespace, s.Name)
+		if _, ok := desiredByKey[key]; !ok {
+			continue // no longer desired - dropping it is the intended outcome
+		}
+		if blocker, ok := blockedBy(key, make(map[client.ObjectKey]struct{})); ok {
+			return s, desiredByKey[blocker], true
+		}
+	}
+	return kcmv1.ServiceWithValues{}, kcmv1.Service{}, false
+}
+
+// resolveAndBuildServiceSet resolves the services target should carry and builds the
+// resulting ServiceSet. target is mutated in place by [Builder.Build].
+func resolveAndBuildServiceSet(
+	ctx context.Context,
+	c client.Client,
+	operationReq OperationRequisites,
+	desiredServices []kcmv1.Service,
+	selector *metav1.LabelSelector,
+	target *kcmv1.ServiceSet,
+) (*kcmv1.ServiceSet, error) {
+	l := ctrl.LoggerFrom(ctx)
+
+	filteredServices, err := ResolveServicesToApply(
+		ctx, c, operationReq.SystemNamespace, operationReq.MCS, operationReq.CD, desiredServices, target,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve services to apply: %w", err)
+	}
+	l.V(1).Info("Resolved services to apply", "services", filteredServices)
+
+	resultingServices := BuildServicesList(target.Spec.Services, filteredServices, desiredServices)
+	l.V(1).Info("Services to deploy", "services", resultingServices)
+
+	candidate, err := NewBuilder(operationReq.CD, target, selector).
+		WithMultiClusterService(operationReq.MCS).
+		WithServicesToDeploy(resultingServices).Build()
+	if err != nil {
+		return nil, fmt.Errorf("failed to build ServiceSet: %w", err)
+	}
+	return candidate, nil
+}
+
+// stateManagementProviderReadyForSwitch reports whether provider's own conditions confirm it
+// is ready for its current Generation, rather than trusting the derived Status.Ready alone.
+// The provider controller stamps each condition's ObservedGeneration when it sets it, but
+// Status.Ready itself is not reset until the next reconcile overwrites the condition list; a
+// concurrent spec change (e.g. to Spec.Adapter or Spec.Provisioner references) therefore
+// leaves Status.Ready describing the previous Generation until that reconcile catches up. A
+// provider with no conditions yet has never been reconciled, so it is never considered ready
+// here either, matching Status.Ready's own zero value.
+func stateManagementProviderReadyForSwitch(provider *kcmv1.StateManagementProvider) bool {
+	if !provider.Status.Ready {
+		return false
+	}
+	for _, cond := range provider.Status.Conditions {
+		if cond.ObservedGeneration != provider.Generation {
+			return false
+		}
+	}
+	return true
+}
+
 // GetServiceSetWithOperation fetches or initialises the ServiceSet identified by
 // operationReq.ObjectKey, runs the full services resolution pipeline, and returns
 // the resulting ServiceSet together with the operation that should be performed on it.
@@ -1038,26 +1157,115 @@ func GetServiceSetWithOperation(
 		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to get ServiceSet %s: %w", operationReq.ObjectKey, err)
 	}
 
-	filteredServices, err := ResolveServicesToApply(
-		ctx, c, operationReq.SystemNamespace, operationReq.MCS, operationReq.CD, desiredServices, serviceSet,
-	)
-	if err != nil {
-		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to resolve services to apply: %w", err)
+	if op == kcmv1.ServiceSetOperationUpdate {
+		if providerSpec.Name != serviceSet.Spec.Provider.Name {
+			// Deleting now would leave the cluster with no functioning ServiceSet: the
+			// adapter skips reconciliation while the target provider is not ready or is
+			// suspended, so the old one must be kept until the switch can actually proceed.
+			// Returning an error here (rather than None with a nil error) is what makes
+			// the caller's reconcile requeue so the switch is retried once the provider
+			// becomes usable. A terminating provider is checked separately: the provider
+			// controller does not clear Status.Ready while awaiting finalization, so a
+			// previously-ready provider can still be mid-deletion here. Readiness itself is
+			// checked against the provider's current Generation (see
+			// [stateManagementProviderReadyForSwitch]), not the possibly-stale Status.Ready
+			// alone, since a concurrent spec change can otherwise race this switch.
+			ready := stateManagementProviderReadyForSwitch(provider)
+			if !ready || provider.Spec.Suspend || !provider.DeletionTimestamp.IsZero() {
+				return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: StateManagementProvider %s is not usable yet (ready=%t, suspended=%t, terminating=%t)",
+					ErrProviderSwitchPending, providerSpec.Name, ready, provider.Spec.Suspend, !provider.DeletionTimestamp.IsZero())
+			}
+
+			// buildProfileSpec (internal/controller/adapters/sveltos) rejects a config it
+			// cannot decode, or a value it copies unvalidated into a field Sveltos's own CRD
+			// schema constrains (priority, syncMode, stopMatchingBehavior), but that only
+			// surfaces once the adapter tries to reconcile the replacement. Validate the same
+			// configuration here, via the decoder shared with the adapter (see
+			// internal/util/sveltosconfig), so a misconfigured switch is blocked before
+			// anything is deleted. This is only meaningful for a Sveltos-backed provider:
+			// config is opaque for any other, same as the guards in
+			// internal/util/validation/services.go. Identity is checked by
+			// [sveltosconfigutil.IsSveltosBacked], not providerSpec.Name - a user-assigned
+			// name proves nothing about which adapter a provider actually uses.
+			if sveltosconfigutil.IsSveltosBacked(provider) {
+				if err := sveltosconfigutil.ValidateConfig(providerSpec.Config); err != nil {
+					return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: StateManagementProvider %s has an invalid configuration: %w",
+						ErrProviderSwitchPending, providerSpec.Name, err)
+				}
+			}
+
+			// Block the switch until the user removes the blocked service from the
+			// desired list (dropping it from Spec.Services under the current
+			// provider first) or re-enables the disabled service blocking it, so it
+			// keeps being deployed - see [firstBlockedStoredService].
+			if svc, blocker, ok := firstBlockedStoredService(serviceSet.Spec.Services, desiredServices); ok {
+				return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: ServiceSet %s has service %s/%s that would be lost switching from provider %s to %s, blocked by disabled service %s/%s; remove or re-enable it first",
+					ErrProviderSwitchPending, operationReq.ObjectKey, svc.Namespace, svc.Name, serviceSet.Spec.Provider.Name, providerSpec.Name, blocker.Namespace, blocker.Name)
+			}
+
+			// ResolveServiceVersions below skips the ServiceTemplate lookup once a
+			// service already carries a Version, so a stale version string would hide
+			// a template that no longer exists in the target namespace. Check every
+			// non-disabled desired template explicitly rather than relying on that
+			// version-populated skip: this also covers MCS deployments, whose earlier
+			// validation only checks SystemNamespace, not each target ServiceSet's own
+			// namespace.
+			for _, svc := range desiredServices {
+				if svc.Disable {
+					continue
+				}
+				if err := checkReplacementServiceTemplateReady(ctx, c, provider, operationReq.ObjectKey.Namespace, svc.Template); err != nil {
+					return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: replacement under provider %s references ServiceTemplate %s/%s: %w",
+						ErrProviderSwitchPending, providerSpec.Name, operationReq.ObjectKey.Namespace, svc.Template, err)
+				}
+			}
+
+			// Resolve and build the replacement against a fresh ServiceSet (the state
+			// recreation would actually start from) before authorizing deletion of the
+			// one that still works: an invalid selector, a service template missing
+			// from the target namespace, or any other replacement-building failure
+			// would otherwise only surface after the old ServiceSet is already gone.
+			fresh := new(kcmv1.ServiceSet)
+			fresh.SetName(operationReq.ObjectKey.Name)
+			fresh.SetNamespace(operationReq.ObjectKey.Namespace)
+			candidate, err := resolveAndBuildServiceSet(ctx, c, operationReq, desiredServices, provider.Spec.Selector, fresh)
+			if err != nil {
+				return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: replacement under provider %s cannot be built yet: %w",
+					ErrProviderSwitchPending, providerSpec.Name, err)
+			}
+
+			// extractRequiredLabels (used by Build to label the replacement) picks one
+			// concrete value per key and can ignore a negative requirement on that same
+			// key (e.g. "tier In [blue, green]" together with "tier NotIn [blue]"), so a
+			// successful build does not guarantee the chosen labels actually satisfy the
+			// selector. Match them against the whole selector too: a mismatch means the
+			// adapter's watch would never pick the replacement up.
+			sel, err := metav1.LabelSelectorAsSelector(provider.Spec.Selector)
+			if err != nil {
+				return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: StateManagementProvider %s has an invalid selector: %w",
+					ErrProviderSwitchPending, providerSpec.Name, err)
+			}
+			if !sel.Matches(labels.Set(candidate.Labels)) {
+				return serviceSet, kcmv1.ServiceSetOperationNone, fmt.Errorf("%w: replacement under provider %s would be labeled %v, which does not satisfy its selector %s",
+					ErrProviderSwitchPending, providerSpec.Name, candidate.Labels, sel)
+			}
+
+			// Return the built replacement (rather than the old ServiceSet) so the
+			// caller can validate it - e.g. for Kubernetes-version compatibility -
+			// against what recreation will actually deploy, not the templates the
+			// deleted ServiceSet happened to carry. Its identity (name/namespace)
+			// still matches the old object, so deleting by it is unaffected.
+			return candidate, kcmv1.ServiceSetOperationDelete, nil
+		}
 	}
-	l.V(1).Info("Resolved services to apply", "services", filteredServices)
 
-	resultingServices := BuildServicesList(serviceSet.Spec.Services, filteredServices, desiredServices)
-	l.V(1).Info("Services to deploy", "services", resultingServices)
-
-	// Save current spec before Build() overwrites it in place
-	// to compare spec and decide whether action is required.
+	// Save current spec before resolveAndBuildServiceSet's Build() overwrites it in
+	// place, to compare spec and decide whether action is required.
 	existingSpec := serviceSet.Spec
 
-	candidate, err := NewBuilder(operationReq.CD, serviceSet, provider.Spec.Selector).
-		WithMultiClusterService(operationReq.MCS).
-		WithServicesToDeploy(resultingServices).Build()
+	candidate, err := resolveAndBuildServiceSet(ctx, c, operationReq, desiredServices, provider.Spec.Selector, serviceSet)
 	if err != nil {
-		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to build ServiceSet: %w", err)
+		return nil, kcmv1.ServiceSetOperationNone, err
 	}
 
 	if op == kcmv1.ServiceSetOperationUpdate && equality.Semantic.DeepEqual(existingSpec, candidate.Spec) {
@@ -1067,6 +1275,51 @@ func GetServiceSetWithOperation(
 
 	l.V(1).Info("ServiceSet requires action", "operation", op)
 	return candidate, op, nil
+}
+
+// checkReplacementServiceTemplateReady fetches the ServiceTemplate named by templateName in
+// namespace and verifies it is ready to back a provider switch's replacement ServiceSet. A
+// template can be valid where it was originally validated (e.g. a per-cluster MCS's
+// SystemNamespace) yet invalid in this target namespace; the adapter rejects an invalid
+// template's replacement, so authorizing deletion on its account would leave the cluster with
+// neither the old ServiceSet nor a working new one.
+func checkReplacementServiceTemplateReady(ctx context.Context, c client.Client, provider *kcmv1.StateManagementProvider, namespace, templateName string) error {
+	tmpl := new(kcmv1.ServiceTemplate)
+	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: templateName}, tmpl); err != nil {
+		return fmt.Errorf("which cannot be fetched: %w", err)
+	}
+	if !tmpl.Status.Valid {
+		return errors.New("which is not valid")
+	}
+
+	// Status.Valid can be stale for a template sourced from a local ConfigMap or Secret (a
+	// Resources, Kustomize or Helm ChartSource template may use one): the ServiceTemplate
+	// controller only reconciles on the template's own generation changing, or on an owned
+	// Flux source object's status changing - it does not watch a local ConfigMap/Secret, so
+	// one disappearing after the template was last reconciled never clears Status.Valid the
+	// way a Flux source becoming not-Ready would. Applies regardless of provider, since any
+	// provider's adapter needs that object to actually build the replacement.
+	if localRef := tmpl.LocalSourceRef(); localRef != nil && (localRef.Kind == kcmv1.ConfigMapKind || localRef.Kind == kcmv1.SecretKind) {
+		obj, _ := tmpl.LocalSourceObject()
+		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+			return fmt.Errorf("whose local %s source %s no longer exists: %w", localRef.Kind, client.ObjectKeyFromObject(obj), err)
+		}
+	}
+
+	// Status.Valid does not guarantee the HelmChart and HelmRepository/GitRepository behind
+	// it still exist: the Sveltos adapter fetches both while building the replacement's
+	// Profile entry, and either disappearing after Status.Valid was last set would otherwise
+	// only surface once the old ServiceSet is already gone. This only applies to a template
+	// whose Helm chart is built from ChartRef or ChartSpec (what populates Status.ChartRef):
+	// the adapter's own getHelmCharts dispatches a ChartSource template, or one with no
+	// Spec.Helm at all (Resources, Kustomize), to a different path that CheckHelmSourceReady
+	// does not model and would reject.
+	if sveltosconfigutil.IsSveltosBacked(provider) && tmpl.Spec.Helm != nil && (tmpl.Spec.Helm.ChartRef != nil || tmpl.Spec.Helm.ChartSpec != nil) {
+		if err := sveltosconfigutil.CheckHelmSourceReady(ctx, c, tmpl); err != nil {
+			return fmt.Errorf("whose Helm source is not ready: %w", err)
+		}
+	}
+	return nil
 }
 
 // effectiveNamespace falls back to "default" namespace in case provided service namespace is empty.
