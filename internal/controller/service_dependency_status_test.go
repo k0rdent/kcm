@@ -314,6 +314,8 @@ func Test_setServiceDependencyReadyCondition(t *testing.T) {
 		require.NotNil(t, ready)
 		assert.Equal(t, metav1.ConditionFalse, ready.Status,
 			"a silently held service must not leave the MultiClusterService reporting Ready")
+		assert.Equal(t, kcmv1.ProgressingReason, ready.Reason,
+			"a dependency hold is reported as on the ClusterDeployment: Progressing, not Failed")
 	})
 }
 

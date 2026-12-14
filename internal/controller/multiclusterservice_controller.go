@@ -613,10 +613,13 @@ func handleMultiClusterServiceFailedCondition(cond metav1.Condition) (errMsg, wa
 		errMsg = cond.Message + " Clusters are ready."
 	case kcmv1.ServicesInReadyStateCondition:
 		errMsg = cond.Message + " Services are ready."
+	// A dependency hold is transient: report it as progressing, as on the ClusterDeployment.
+	case kcmv1.ServiceDependencyReadyCondition:
+		warning = cond.Message
 	default:
 		errMsg = cond.Message
 	}
-	return errMsg, ""
+	return errMsg, warning
 }
 
 func (r *MultiClusterServiceReconciler) reconcileDelete(ctx context.Context, mcs *kcmv1.MultiClusterService) (result ctrl.Result, err error) {
