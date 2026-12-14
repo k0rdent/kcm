@@ -1578,6 +1578,43 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			svc := serviceSet.Status.Services[0]
 			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed))
 			Expect(svc.Version).To(Equal(specVersion), "version must not wait for a verdict the verifier cannot render")
+			Expect(svc.LastDeployedHash).To(Equal(expectedHash), "hash must be stamped with the version")
+		})
+
+		It("Case I: a fallback stamp does not let the next spec bump ride on a stale hash", func() {
+			expectedHash := prepareVerifierArtifacts()
+			desired := setHelmCharts(chartVersion, chartVersion)
+			// The last confirmed hash predates the deployed release.
+			seedServiceStatus(kcmv1.ServiceStateDeployed, "stale", "1.0.0")
+
+			kc := &corev1.Secret{}
+			kcKey := client.ObjectKey{Namespace: namespace.Name, Name: clusterDeployment.Name + "-kubeconfig"}
+			By("stamping through the fallback while the child cluster rejects the verifier", func() {
+				Expect(cl.Get(ctx, kcKey, kc)).To(Succeed())
+				bad := rest.CopyConfig(config)
+				bad.CertData, bad.KeyData, bad.BearerToken = nil, nil, "rejected"
+				kc.Data["value"] = kubeconfigForRestConfig(bad)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+
+				_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+				Expect(err).To(HaveOccurred())
+				Expect(serviceSet.Status.Services[0].Version).To(Equal(specVersion))
+				Expect(serviceSet.Status.Services[0].LastDeployedHash).To(Equal(expectedHash))
+			})
+
+			By("bumping the spec again with the verifier back", func() {
+				Expect(cl.Get(ctx, kcKey, kc)).To(Succeed())
+				kc.Data["value"] = kubeconfigForRestConfig(config)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+				serviceSet.Spec.Services[0].Version = "3.0.0"
+				desired[0].ChartVersion = "2.0.0"
+			})
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal(specVersion), "version must wait until the new release is deployed")
 		})
 	})
 })

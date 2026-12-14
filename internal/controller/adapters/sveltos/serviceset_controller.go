@@ -379,7 +379,7 @@ func (r *ServiceSetReconciler) verifyServiceStates(
 
 	childClient, err := getChildClient(ctx, r.Client, rgnClient, serviceSet)
 	if err != nil {
-		mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired)
+		mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired, serviceHashes)
 		return false, fmt.Errorf("get child cluster client: %w", err)
 	}
 
@@ -426,7 +426,7 @@ func (r *ServiceSetReconciler) verifyServiceStates(
 			errs = errors.Join(errs, fmt.Errorf("verify service %s/%s: %w", s.Namespace, s.Name, err))
 			// No verdict for this service: keep its version written as the no-verifier paths do.
 			if atDesired[serviceKey] {
-				mirrorSpecVersion(s, specVersions[serviceKey])
+				mirrorSpecVersion(s, specVersions[serviceKey], currentHash)
 			}
 			continue
 		}
@@ -527,7 +527,8 @@ func mirrorVersionsFromArtifacts(
 		return fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions,
-		releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName))
+		releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName),
+		serviceHashesFromArtifacts(summary, cc, profileKind, profileName))
 	return nil
 }
 
@@ -539,24 +540,27 @@ func mirrorSpecVersionsForDeployedHelm(
 	serviceSet *kcmv1.ServiceSet,
 	specVersions map[client.ObjectKey]string,
 	atDesired map[client.ObjectKey]bool,
+	hashes map[client.ObjectKey]string,
 ) bool {
 	changed := false
 	for i := range serviceSet.Status.Services {
 		s := &serviceSet.Status.Services[i]
 		key := client.ObjectKey{Namespace: s.Namespace, Name: s.Name}
 		if atDesired[key] {
-			changed = mirrorSpecVersion(s, specVersions[key]) || changed
+			changed = mirrorSpecVersion(s, specVersions[key], hashes[key]) || changed
 		}
 	}
 	return changed
 }
 
-// mirrorSpecVersion is mirrorSpecVersionsForDeployedHelm for one service.
-func mirrorSpecVersion(s *kcmv1.ServiceState, want string) bool {
+// mirrorSpecVersion is mirrorSpecVersionsForDeployedHelm for one service. The
+// hash is stamped with the version so a later hash move means a later apply.
+func mirrorSpecVersion(s *kcmv1.ServiceState, want, hash string) bool {
 	if s.Type != kcmv1.ServiceTypeHelm || s.State != kcmv1.ServiceStateDeployed || want == "" || s.Version == want {
 		return false
 	}
 	s.Version = want
+	s.LastDeployedHash = hash
 	return true
 }
 
