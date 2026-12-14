@@ -207,6 +207,21 @@ func Test_ValidateConfig(t *testing.T) {
 		err := ValidateConfig(&apiextv1.JSON{Raw: []byte(`{"patches":[{"target":{"kind":"Deployment"}}]}`)})
 		require.Error(t, err)
 	})
+
+	t.Run("a valid driftExclusions entry is valid", func(t *testing.T) {
+		t.Parallel()
+		err := ValidateConfig(&apiextv1.JSON{Raw: []byte(`{"driftExclusions":[{"paths":["/spec/replicas"]}]}`)})
+		require.NoError(t, err)
+	})
+
+	t.Run("a driftExclusions entry missing paths is rejected", func(t *testing.T) {
+		t.Parallel()
+		// Sveltos's CRD schema requires driftExclusions[].paths; buildProfileSpec copies
+		// DriftExclusions unchanged into the Profile it creates. An absent "paths" key
+		// unmarshals to a nil slice, distinct from an explicit empty array.
+		err := ValidateConfig(&apiextv1.JSON{Raw: []byte(`{"driftExclusions":[{}]}`)})
+		require.Error(t, err)
+	})
 }
 
 func Test_IsSveltosBacked(t *testing.T) {

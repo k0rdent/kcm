@@ -2612,15 +2612,18 @@ func Test_GetServiceSetWithOperation_ProviderSwitch(t *testing.T) {
 		})
 	})
 
-	t.Run("a switch is blocked when a service's Resources template names a local ConfigMap or Secret that has since disappeared", func(t *testing.T) {
+	t.Run("a switch is blocked when a service's Resources template names a local source that has since disappeared", func(t *testing.T) {
 		t.Parallel()
 
-		// The ServiceTemplate controller only reconciles reconcileLocalSource on the
-		// template's own generation changing, or on an owned Flux source's status
-		// changing (Owns(GitRepository/Bucket/OCIRepository)); it never watches a local
-		// ConfigMap or Secret, so Status.Valid stays true even after one is deleted.
-		// This applies to any provider, not just Sveltos - every adapter needs that
-		// object to actually build the replacement's resources.
+		// The ServiceTemplate controller's SetupWithManager Owns() only watches a
+		// GitRepository/Bucket/OCIRepository it creates itself for a RemoteSourceSpec -
+		// never one merely named by a LocalSourceRef, which is always a pre-existing
+		// object the controller neither creates nor owns. So reconcileLocalSource only
+		// reconciles on the template's own generation changing, and Status.Valid stays
+		// true for any local reference kind - ConfigMap, Secret, GitRepository, Bucket
+		// or OCIRepository - even after the object it names is deleted. This applies to
+		// any provider, not just Sveltos - every adapter needs that object to actually
+		// build the replacement's resources.
 		const templateName = "resources-template"
 
 		resourcesTemplate := func(kind, name string) *kcmv1.ServiceTemplate {
@@ -2699,6 +2702,41 @@ func Test_GetServiceSetWithOperation_ProviderSwitch(t *testing.T) {
 			tmpl := resourcesTemplate(kcmv1.ConfigMapKind, "present-cm")
 			cm := &corev1.ConfigMap{Name: "present-cm", Namespace: cdNamespace}
 			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl, cm)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err)
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+
+		t.Run("Status.Valid but the referenced local GitRepository no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(sourcev1.GitRepositoryKind, "missing-gitrepo")
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's local GitRepository cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		})
+
+		t.Run("the referenced local GitRepository still exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(sourcev1.GitRepositoryKind, "present-gitrepo")
+			repo := &sourcev1.GitRepository{Name: "present-gitrepo", Namespace: cdNamespace}
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl, repo)
 			opReq := OperationRequisites{
 				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
 				CD:              cd,

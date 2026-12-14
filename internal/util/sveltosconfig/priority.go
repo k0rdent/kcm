@@ -173,12 +173,13 @@ func validateRemoteURL(remoteURL *addoncontrollerv1beta1.RemoteURL) error {
 // field Sveltos's own CRD schema constrains - an explicit priority [PriorityToTier] would
 // reject; a syncMode outside Sveltos's enum; a PolicyRefs entry with an invalid Kind,
 // DeploymentType, Tier, Kind/RemoteURL combination, or a RemoteURL missing or malformed URL; a
-// PatchesFrom entry with an invalid Kind or a missing Name; or a Patches entry with a missing
-// Patch - since the adapter itself does not re-validate any of those before creating the
-// replacement. An absent value in any of these is left to the adapter's own default, which is
-// always valid, so that case is not an error here (except where the CRD schema itself requires
-// the field, such as PatchesFrom's Name or Patches' Patch - those are required regardless of
-// whether anything else in the same entry is set). stopMatchingBehavior is deliberately not
+// PatchesFrom entry with an invalid Kind or a missing Name; a Patches entry with a missing
+// Patch; or a DriftExclusions entry with a nil Paths - since the adapter itself does not
+// re-validate any of those before creating the replacement. An absent value in any of these is
+// left to the adapter's own default, which is always valid, so that case is not an error here
+// (except where the CRD schema itself requires the field, such as PatchesFrom's Name, Patches'
+// Patch, or DriftExclusions' Paths - those are required regardless of whether anything else in
+// the same entry is set). stopMatchingBehavior is deliberately not
 // checked the same way: buildProfileSpec normalizes anything other than LeavePolicies to
 // WithdrawPolicies rather than copying it through, so no value of that field can ever reach the
 // replacement unvalidated.
@@ -228,6 +229,12 @@ func ValidateConfig(config *apiextv1.JSON) error {
 		// Required by Sveltos's own CRD schema (patches[].patch).
 		if patch.Patch == "" {
 			return fmt.Errorf("patches[%d].patch is required", i)
+		}
+	}
+
+	for i, exclusion := range params.DriftExclusions {
+		if exclusion.Paths == nil {
+			return fmt.Errorf("driftExclusions[%d].paths is required", i)
 		}
 	}
 

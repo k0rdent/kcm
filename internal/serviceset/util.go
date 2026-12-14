@@ -1292,14 +1292,16 @@ func checkReplacementServiceTemplateReady(ctx context.Context, c client.Client, 
 		return errors.New("which is not valid")
 	}
 
-	// Status.Valid can be stale for a template sourced from a local ConfigMap or Secret (a
-	// Resources, Kustomize or Helm ChartSource template may use one): the ServiceTemplate
-	// controller only reconciles on the template's own generation changing, or on an owned
-	// Flux source object's status changing - it does not watch a local ConfigMap/Secret, so
-	// one disappearing after the template was last reconciled never clears Status.Valid the
-	// way a Flux source becoming not-Ready would. Applies regardless of provider, since any
-	// provider's adapter needs that object to actually build the replacement.
-	if localRef := tmpl.LocalSourceRef(); localRef != nil && (localRef.Kind == kcmv1.ConfigMapKind || localRef.Kind == kcmv1.SecretKind) {
+	// Status.Valid can be stale for any local source reference (a Resources, Kustomize or
+	// Helm ChartSource template may have one): a LocalSourceRef always names a
+	// pre-existing object the ServiceTemplate controller does not create or own - even for
+	// GitRepository, Bucket and OCIRepository kinds, whose SetupWithManager Owns() only
+	// watches the objects reconcileRemoteSource itself creates, never one merely referenced
+	// by LocalSourceRef. So the controller only reconciles on the template's own generation
+	// changing, and never notices any local reference disappearing afterward, of any kind.
+	// Applies regardless of provider, since any provider's adapter needs that object to
+	// actually build the replacement.
+	if localRef := tmpl.LocalSourceRef(); localRef != nil {
 		obj, _ := tmpl.LocalSourceObject()
 		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
 			return fmt.Errorf("whose local %s source %s no longer exists: %w", localRef.Kind, client.ObjectKeyFromObject(obj), err)
