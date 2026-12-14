@@ -1557,6 +1557,28 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			svc := serviceSet.Status.Services[0]
 			Expect(svc.Version).To(Equal("1.0.0"), "version must wait for the chart just written to the Profile")
 		})
+
+		It("Case H: stamps version from the sveltos verdict when the child cluster rejects the verifier", func() {
+			expectedHash := prepareVerifierArtifacts()
+			desired := setHelmCharts(chartVersion, chartVersion)
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			By("rewriting the child kubeconfig with a token the apiserver rejects", func() {
+				kc := &corev1.Secret{}
+				Expect(cl.Get(ctx, client.ObjectKey{Namespace: namespace.Name, Name: clusterDeployment.Name + "-kubeconfig"}, kc)).To(Succeed())
+				bad := rest.CopyConfig(config)
+				bad.CertData, bad.KeyData, bad.BearerToken = nil, nil, "rejected"
+				kc.Data["value"] = kubeconfigForRestConfig(bad)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+			})
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(MatchError(ContainSubstring("verify service")))
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed))
+			Expect(svc.Version).To(Equal(specVersion), "version must not wait for a verdict the verifier cannot render")
+		})
 	})
 })
 

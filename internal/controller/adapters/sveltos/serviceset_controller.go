@@ -424,6 +424,10 @@ func (r *ServiceSetReconciler) verifyServiceStates(
 		verifierState, conds, err := verifyHelmServiceOnCluster(ctx, childClient, rules, s.Name, s.Namespace)
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("verify service %s/%s: %w", s.Namespace, s.Name, err))
+			// No verdict for this service: keep its version written as the no-verifier paths do.
+			if atDesired[serviceKey] {
+				mirrorSpecVersion(s, specVersions[serviceKey])
+			}
 			continue
 		}
 
@@ -539,20 +543,21 @@ func mirrorSpecVersionsForDeployedHelm(
 	changed := false
 	for i := range serviceSet.Status.Services {
 		s := &serviceSet.Status.Services[i]
-		if s.Type != kcmv1.ServiceTypeHelm || s.State != kcmv1.ServiceStateDeployed {
-			continue
-		}
-
 		key := client.ObjectKey{Namespace: s.Namespace, Name: s.Name}
-		want := specVersions[key]
-		if want == "" || s.Version == want || !atDesired[key] {
-			continue
+		if atDesired[key] {
+			changed = mirrorSpecVersion(s, specVersions[key]) || changed
 		}
-
-		s.Version = want
-		changed = true
 	}
 	return changed
+}
+
+// mirrorSpecVersion is mirrorSpecVersionsForDeployedHelm for one service.
+func mirrorSpecVersion(s *kcmv1.ServiceState, want string) bool {
+	if s.Type != kcmv1.ServiceTypeHelm || s.State != kcmv1.ServiceStateDeployed || want == "" || s.Version == want {
+		return false
+	}
+	s.Version = want
+	return true
 }
 
 func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (ctrl.Result, error) {
