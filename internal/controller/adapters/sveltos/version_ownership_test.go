@@ -358,8 +358,15 @@ func Test_releasesAtDesired(t *testing.T) {
 		want        addoncontrollerv1beta1.HelmChart
 		deployed    *addoncontrollerv1beta1.ClusterConfiguration
 		appliedName *string
-		expected    bool
+		// storedOptions are the CRD defaults the stored chart carries.
+		storedOptions *addoncontrollerv1beta1.HelmOptions
+		expected      bool
 	}{
+		"stored chart carries CRD-defaulted options": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+			expected:      true,
+		},
 		"other chart at the same repository and version still applied": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), appliedName: new("repo/other"),
 		},
@@ -398,9 +405,11 @@ func Test_releasesAtDesired(t *testing.T) {
 			if tc.appliedName != nil {
 				applied = *tc.appliedName
 			}
+			stored := tc.want
+			stored.Options = tc.storedOptions
 			summary := &addoncontrollerv1beta1.ClusterSummary{
 				Spec: addoncontrollerv1beta1.ClusterSummarySpec{
-					ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{tc.want}},
+					ClusterProfileSpec: addoncontrollerv1beta1.Spec{HelmCharts: []addoncontrollerv1beta1.HelmChart{stored}},
 				},
 				Status: addoncontrollerv1beta1.ClusterSummaryStatus{HelmReleaseSummaries: []addoncontrollerv1beta1.HelmChartSummary{{
 					ReleaseName: key.Name, ReleaseNamespace: key.Namespace, ChartName: applied,

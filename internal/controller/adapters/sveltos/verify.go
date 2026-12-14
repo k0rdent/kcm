@@ -1154,7 +1154,7 @@ func releasesAtDesired(
 	for i := range desiredCharts {
 		want := &desiredCharts[i]
 		key := client.ObjectKey{Namespace: want.ReleaseNamespace, Name: want.ReleaseName}
-		if c, ok := summaryCharts[key]; !ok || !equality.Semantic.DeepEqual(*c, *want) {
+		if c, ok := summaryCharts[key]; !ok || !sameRelease(*c, *want) {
 			continue
 		}
 		got := deployed[key]
@@ -1171,6 +1171,18 @@ func releasesAtDesired(
 		result[key] = true
 	}
 	return result
+}
+
+// sameRelease compares what is deployed, leaving out the option blocks the CRD
+// defaults: the stored chart has them filled in, the freshly built one does not.
+func sameRelease(a, b addoncontrollerv1beta1.HelmChart) bool {
+	for _, c := range []*addoncontrollerv1beta1.HelmChart{&a, &b} {
+		c.Options = nil
+		c.RegistryCredentialsConfig = nil
+		c.SignatureVerification = nil
+		c.ProvenanceVerification = nil
+	}
+	return equality.Semantic.DeepEqual(a, b)
 }
 
 // isFluxSourceURL mirrors sveltos's isReferencingFluxSource.
