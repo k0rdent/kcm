@@ -1058,7 +1058,6 @@ func fetchHelmArtifactsForVerifier(
 	cc *addoncontrollerv1beta1.ClusterConfiguration,
 	profileKind string,
 	profileName string,
-	profileCharts []addoncontrollerv1beta1.HelmChart,
 	err error,
 ) {
 	var profileObj client.Object
@@ -1071,9 +1070,9 @@ func fetchHelmArtifactsForVerifier(
 	}
 	if err := rgnClient.Get(ctx, profileKey, profileObj); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil, nil, "", "", nil, nil
+			return nil, nil, "", "", nil
 		}
-		return nil, nil, "", "", nil, fmt.Errorf("get sveltos profile %s: %w", profileKey, err)
+		return nil, nil, "", "", fmt.Errorf("get sveltos profile %s: %w", profileKey, err)
 	}
 
 	var (
@@ -1086,16 +1085,14 @@ func fetchHelmArtifactsForVerifier(
 		profileKind = addoncontrollerv1beta1.ProfileKind
 		profileName = p.Name
 		profileUID = p.UID
-		profileCharts = p.Spec.HelmCharts
 	case *addoncontrollerv1beta1.ClusterProfile:
 		matchingRefs = p.Status.MatchingClusterRefs
 		profileKind = addoncontrollerv1beta1.ClusterProfileKind
 		profileName = p.Name
 		profileUID = p.UID
-		profileCharts = p.Spec.HelmCharts
 	}
 	if len(matchingRefs) == 0 {
-		return nil, nil, "", "", nil, nil
+		return nil, nil, "", "", nil
 	}
 
 	cluster := matchingRefs[0]
@@ -1107,7 +1104,7 @@ func fetchHelmArtifactsForVerifier(
 	summaryKey := client.ObjectKey{Name: summaryName, Namespace: cluster.Namespace}
 	if err := rgnClient.Get(ctx, summaryKey, summary); err != nil {
 		if !apierrors.IsNotFound(err) {
-			return nil, nil, "", "", nil, fmt.Errorf("get ClusterSummary %s: %w", summaryKey, err)
+			return nil, nil, "", "", fmt.Errorf("get ClusterSummary %s: %w", summaryKey, err)
 		}
 		summary = nil
 	}
@@ -1120,18 +1117,18 @@ func fetchHelmArtifactsForVerifier(
 
 	cc, err = findOwnedClusterConfiguration(ctx, rgnClient, cluster.Namespace, profileUID)
 	if err != nil {
-		return nil, nil, "", "", nil, err
+		return nil, nil, "", "", err
 	}
 
-	return summary, cc, profileKind, profileName, profileCharts, nil
+	return summary, cc, profileKind, profileName, nil
 }
 
-// releasesAtDesired returns the releases sveltos has deployed as the Profile
-// asks: the ClusterSummary spec carries the Profile's chart (sveltos copies it
-// asynchronously) and the deployed chart comes from the same source, with the
+// releasesAtDesired returns the releases sveltos has deployed as desired: the
+// ClusterSummary spec carries the desired chart (sveltos copies it from the
+// Profile asynchronously) and the deployed chart comes from the same source, with the
 // same name and version when set. Values-only changes are not observable here.
 func releasesAtDesired(
-	profileCharts []addoncontrollerv1beta1.HelmChart,
+	desiredCharts []addoncontrollerv1beta1.HelmChart,
 	summary *addoncontrollerv1beta1.ClusterSummary,
 	cc *addoncontrollerv1beta1.ClusterConfiguration,
 	profileKind, profileName string,
@@ -1154,8 +1151,8 @@ func releasesAtDesired(
 		appliedNames[client.ObjectKey{Namespace: rs.ReleaseNamespace, Name: rs.ReleaseName}] = rs.ChartName
 	}
 
-	for i := range profileCharts {
-		want := &profileCharts[i]
+	for i := range desiredCharts {
+		want := &desiredCharts[i]
 		key := client.ObjectKey{Namespace: want.ReleaseNamespace, Name: want.ReleaseName}
 		if c, ok := summaryCharts[key]; !ok || !equality.Semantic.DeepEqual(*c, *want) {
 			continue

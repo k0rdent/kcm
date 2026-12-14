@@ -212,7 +212,8 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// first we'll ensure the profile exists and up-to-date
-	if err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
+	profileSpec, err := r.ensureProfile(ctx, rgnClient, serviceSet)
+	if err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		conditionNewState := apimeta.FindStatusCondition(serviceSet.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		// we'll emit ServiceSetEnsureProfileFailedEvent warning
@@ -263,7 +264,7 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	// cluster and evaluating their state against the embedded rules.
 	// Verification is best-effort: a failure here is logged but does not
 	// fail the reconcile — keep the sveltos-reported state for that round.
-	pendingStamp, verifyErr := r.verifyServiceStates(ctx, rgnClient, serviceSet)
+	pendingStamp, verifyErr := r.verifyServiceStates(ctx, rgnClient, serviceSet, profileSpec.HelmCharts)
 	if verifyErr != nil {
 		ctrl.LoggerFrom(ctx).Error(verifyErr, "service state verification failed; keeping sveltos-reported state")
 	}
@@ -340,7 +341,14 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // chart entry, or ClusterSummary missing the HelmReleaseSummary). The
 // caller uses this to requeue and try stamping on a subsequent round
 // rather than leaving the service with a permanent empty hash.
-func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (bool, error) {
+// desiredCharts are the charts just written to the Profile; the cached Profile
+// can still be the previous one.
+func (r *ServiceSetReconciler) verifyServiceStates(
+	ctx context.Context,
+	rgnClient client.Client,
+	serviceSet *kcmv1.ServiceSet,
+	desiredCharts []addoncontrollerv1beta1.HelmChart,
+) (bool, error) {
 	if rgnClient == nil || len(serviceSet.Status.Services) == 0 {
 		return false, nil
 	}
@@ -352,22 +360,22 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 	rules, loadErrs, err := rulesFromConfigMaps(ctx, r.Client, r.SystemNamespace, serviceSet)
 	if err != nil {
 		return false, errors.Join(fmt.Errorf("load health rules: %w", err),
-			mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions))
+			mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions, desiredCharts))
 	}
 	applyRuleLoadErrorCondition(serviceSet, loadErrs)
 
 	if len(rules) == 0 {
 		// No rules: keep the sveltos verdict.
-		return false, mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions)
+		return false, mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions, desiredCharts)
 	}
 
 	// Fingerprint inputs from sveltos's view.
-	summary, cc, profileKind, profileName, profileCharts, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	summary, cc, profileKind, profileName, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
 	if err != nil {
 		return false, fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	serviceHashes := serviceHashesFromArtifacts(summary, cc, profileKind, profileName)
-	atDesired := releasesAtDesired(profileCharts, summary, cc, profileKind, profileName)
+	atDesired := releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName)
 
 	childClient, err := getChildClient(ctx, r.Client, rgnClient, serviceSet)
 	if err != nil {
@@ -501,6 +509,7 @@ func mirrorVersionsFromArtifacts(
 	rgnClient client.Client,
 	serviceSet *kcmv1.ServiceSet,
 	specVersions map[client.ObjectKey]string,
+	desiredCharts []addoncontrollerv1beta1.HelmChart,
 ) error {
 	if !slices.ContainsFunc(serviceSet.Status.Services, func(s kcmv1.ServiceState) bool {
 		want := specVersions[client.ObjectKey{Namespace: s.Namespace, Name: s.Name}]
@@ -509,12 +518,12 @@ func mirrorVersionsFromArtifacts(
 		return nil
 	}
 
-	summary, cc, profileKind, profileName, profileCharts, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	summary, cc, profileKind, profileName, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
 	if err != nil {
 		return fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions,
-		releasesAtDesired(profileCharts, summary, cc, profileKind, profileName))
+		releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName))
 	return nil
 }
 
@@ -707,7 +716,7 @@ func (r *ServiceSetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // ensureProfile ensures that a [github.com/projectsveltos/addon-controller/api/v1beta1.Profile]
 // object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet].
-func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
+func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (*addoncontrollerv1beta1.Spec, error) {
 	start := time.Now()
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Ensuring ProjectSveltos Profile")
@@ -748,23 +757,23 @@ func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient clie
 		message = fmt.Sprintf("Failed to build PolicyRefs from ServiceSet %s configuration: %v", serviceSet.Name, err)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to build Profile: %w", err)
+		return nil, fmt.Errorf("failed to build Profile: %w", err)
 	}
 
 	if serviceSet.Spec.Provider.SelfManagement {
 		if err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update ClusterProfile: %w", err)
+			return nil, fmt.Errorf("failed to create or update ClusterProfile: %w", err)
 		}
 	} else {
 		if err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update Profile: %w", err)
+			return nil, fmt.Errorf("failed to create or update Profile: %w", err)
 		}
 	}
 
 	status = metav1.ConditionTrue
 	reason = kcmv1.ServiceSetProfileReadyReason
 	message = kcmv1.ServiceSetProfileReadyMessage
-	return nil
+	return spec, nil
 }
 
 func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {

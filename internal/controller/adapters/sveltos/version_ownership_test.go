@@ -153,8 +153,8 @@ func Test_verifyServiceStates_NoRules(t *testing.T) {
 			utilruntime.Must(addoncontrollerv1beta1.AddToScheme(scheme))
 
 			serviceSet := serviceSetWithLaggingVersion()
-			objs := append([]client.Object{serviceSet},
-				laggingSveltosArtifacts(serviceSet, types.UID("uid-"+tc.deployedChart), "1.1.0", tc.deployedChart)...)
+			artifacts := laggingSveltosArtifacts(serviceSet, types.UID("uid-"+tc.deployedChart), "1.1.0", tc.deployedChart)
+			objs := append([]client.Object{serviceSet}, artifacts...)
 			mgmtClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 			r := &ServiceSetReconciler{
 				Client:          mgmtClient,
@@ -163,7 +163,10 @@ func Test_verifyServiceStates_NoRules(t *testing.T) {
 				requeueInterval: time.Minute,
 			}
 
-			pendingStamp, err := r.verifyServiceStates(t.Context(), mgmtClient, serviceSet)
+			profile, ok := artifacts[0].(*addoncontrollerv1beta1.ClusterProfile)
+			require.True(t, ok)
+			desired := profile.Spec.HelmCharts
+			pendingStamp, err := r.verifyServiceStates(t.Context(), mgmtClient, serviceSet, desired)
 			require.NoError(t, err)
 			assert.False(t, pendingStamp)
 
