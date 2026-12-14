@@ -31,7 +31,7 @@ import (
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/test/e2e/kubeclient"
 	"github.com/K0rdent/kcm/test/e2e/logs"
 	"github.com/K0rdent/kcm/test/e2e/templates"
@@ -141,7 +141,7 @@ func setTemplate(templateName string) {
 	GinkgoT().Setenv(EnvVarClusterDeploymentTemplate, templateName)
 }
 
-func Generate(templateType templates.Type, clusterName, template string) *kcmv1.ClusterDeployment {
+func Generate(templateType templates.Type, clusterName, template string) *kcmv2.ClusterDeployment {
 	GinkgoHelper()
 
 	setClusterName(clusterName)
@@ -202,7 +202,7 @@ func Generate(templateType templates.Type, clusterName, template string) *kcmv1.
 
 	logs.Printf("ClusterDeployment rendered:\n%s", string(clusterDeploymentBytes))
 
-	clusterDeployment := &kcmv1.ClusterDeployment{}
+	clusterDeployment := &kcmv2.ClusterDeployment{}
 
 	err = yaml.Unmarshal(clusterDeploymentBytes, &clusterDeployment)
 	Expect(err).NotTo(HaveOccurred(), "failed to unmarshal ClusterDeployment")
@@ -211,7 +211,7 @@ func Generate(templateType templates.Type, clusterName, template string) *kcmv1.
 
 // Create creates a clusterdeployment.k0rdent.mirantis.com and returns a DeleteFunc to clean up the deployment.
 // The DeleteFunc is a no-op if the deployment has already been deleted.
-func Create(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv1.ClusterDeployment) func() error {
+func Create(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv2.ClusterDeployment) func() error {
 	GinkgoHelper()
 
 	Eventually(func() error {
@@ -227,7 +227,7 @@ func Create(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv1.Cl
 			return err
 		}
 		Eventually(func() bool {
-			cld := &kcmv1.ClusterDeployment{}
+			cld := &kcmv2.ClusterDeployment{}
 			err := cl.Get(ctx, crclient.ObjectKeyFromObject(clusterDeployment), cld)
 			return apierrors.IsNotFound(err)
 		}, 30*time.Minute, 1*time.Minute).Should(BeTrue())
@@ -236,7 +236,7 @@ func Create(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv1.Cl
 }
 
 // Update updates a clusterdeployment.k0rdent.mirantis.com
-func Update(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv1.ClusterDeployment) {
+func Update(ctx context.Context, cl crclient.Client, clusterDeployment *kcmv2.ClusterDeployment) {
 	GinkgoHelper()
 
 	Eventually(func() error {

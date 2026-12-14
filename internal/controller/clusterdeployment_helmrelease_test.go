@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/helm"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
@@ -49,7 +50,7 @@ func Test_getHelmReleaseReconcileOpts_disableWait(t *testing.T) {
 			r := &ClusterDeploymentReconciler{
 				HelmDisableWait: helm.DisableWait{Install: tc.installDisableWait, Upgrade: tc.upgradeDisableWait},
 			}
-			scope := &clusterScope{cd: &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns"}}
+			scope := &clusterScope{cd: &kcmv2.ClusterDeployment{Name: "cd", Namespace: "ns"}}
 
 			opts, err := r.getHelmReleaseReconcileOpts(&kcmv1.ClusterTemplate{}, scope)
 			if err != nil {
@@ -75,7 +76,7 @@ func Test_getHelmReleaseReconcileOpts_disableWaitStored(t *testing.T) {
 
 	testCtx := t.Context()
 	c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
-	scope := &clusterScope{cd: &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns"}}
+	scope := &clusterScope{cd: &kcmv2.ClusterDeployment{Name: "cd", Namespace: "ns"}}
 
 	steps := []struct {
 		name        string

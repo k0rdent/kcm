@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
-	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -30,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -742,6 +742,7 @@ func Test_ResolveServicesToApply_StepwiseChain(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	serviceTemplate := func(name, version string) *kcmv1.ServiceTemplate {
 		return &kcmv1.ServiceTemplate{
@@ -769,7 +770,7 @@ func Test_ResolveServicesToApply_StepwiseChain(t *testing.T) {
 		}},
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: namespace,
 	}
 
@@ -865,7 +866,7 @@ func Test_ResolveServicesToApply_StepwiseChain(t *testing.T) {
 }
 
 func Test_FilterServiceDependencies(t *testing.T) {
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name:      "test-cd",
 		Namespace: "test-cd-ns",
 	}
@@ -873,6 +874,7 @@ func Test_FilterServiceDependencies(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	a := testService{kcmv1.Service{Namespace: "A", Name: "a"}}
 	b := testService{kcmv1.Service{Namespace: "B", Name: "b"}}
@@ -1251,8 +1253,9 @@ func Test_FilterServiceDependencies_Operation(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name:      "test-cd",
 		Namespace: "test-cd-ns",
 	}
@@ -1351,160 +1354,35 @@ func Test_FilterServiceDependencies_Operation(t *testing.T) {
 func TestUtil_StateManagementProviderConfigFromServiceSpec(t *testing.T) {
 	t.Parallel()
 
-	type testCase struct {
+	raw := &apiextv1.JSON{Raw: []byte(`{"priority":7}`)}
+	for _, tc := range []struct {
 		description string
-		spec        kcmv1.ServiceSpec
+		spec        kcmv2.ServiceSpec
 		want        kcmv1.StateManagementProviderConfig
-	}
-
-	f := func(t *testing.T, tc testCase) {
-		t.Helper()
-		actual, err := StateManagementProviderConfigFromServiceSpec(tc.spec)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, actual)
-	}
-
-	testCases := []testCase{
+	}{
 		{
 			description: "neither provider name nor config is set",
-			spec: kcmv1.ServiceSpec{
-				PolicyRefs: []addoncontrollerv1beta1.PolicyRef{ //nolint:staticcheck // SA1019: legacy field conversion under test
-					{
-						Name:           "policy-name",
-						Namespace:      "policy-namespace",
-						Kind:           "ConfigMap",
-						DeploymentType: addoncontrollerv1beta1.DeploymentTypeRemote,
-					},
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name: kubeutil.DefaultStateManagementProvider,
-				Config: &apiextv1.JSON{
-					Raw: []byte(`{"policyRefs":[{"namespace":"policy-namespace","name":"policy-name","kind":"ConfigMap","deploymentType":"Remote"}]}`),
-				},
-			},
+			want:        kcmv1.StateManagementProviderConfig{Name: kubeutil.DefaultStateManagementProvider},
 		},
 		{
 			description: "provider name is not set, config is set",
-			spec: kcmv1.ServiceSpec{
-				Provider: kcmv1.StateManagementProviderConfig{
-					Config: &apiextv1.JSON{
-						Raw: []byte(`{"policyRefs":[{"namespace":"policy-namespace","name":"policy-name","kind":"ConfigMap","deploymentType":"Remote"}]}`),
-					},
-					SelfManagement: false,
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name: kubeutil.DefaultStateManagementProvider,
-				Config: &apiextv1.JSON{
-					Raw: []byte(`{"policyRefs":[{"namespace":"policy-namespace","name":"policy-name","kind":"ConfigMap","deploymentType":"Remote"}]}`),
-				},
-				SelfManagement: false,
-			},
-		},
-		{
-			description: "provider name is not set, config is set, deprecated fields are discarded",
-			spec: kcmv1.ServiceSpec{
-				Provider: kcmv1.StateManagementProviderConfig{
-					Config: &apiextv1.JSON{
-						Raw: []byte(`{"policyRefs":[{"namespace":"policy-namespace","name":"policy-name","kind":"ConfigMap","deploymentType":"Remote"}]}`),
-					},
-					SelfManagement: true,
-				},
-				PolicyRefs: []addoncontrollerv1beta1.PolicyRef{ //nolint:staticcheck // SA1019: legacy field conversion under test
-					{
-						Name:           "discarded-policy-name",
-						Namespace:      "discarded-policy-namespace",
-						Kind:           "ConfigMap",
-						DeploymentType: addoncontrollerv1beta1.DeploymentTypeRemote,
-					},
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name: kubeutil.DefaultStateManagementProvider,
-				Config: &apiextv1.JSON{
-					Raw: []byte(`{"policyRefs":[{"namespace":"policy-namespace","name":"policy-name","kind":"ConfigMap","deploymentType":"Remote"}]}`),
-				},
-				SelfManagement: true,
-			},
+			spec:        kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: raw, SelfManagement: true}},
+			want:        kcmv1.StateManagementProviderConfig{Name: kubeutil.DefaultStateManagementProvider, Config: raw, SelfManagement: true},
 		},
 		{
 			description: "provider name is set, config is not set",
-			spec: kcmv1.ServiceSpec{
-				Provider: kcmv1.StateManagementProviderConfig{
-					Name:           "custom-provider",
-					SelfManagement: false,
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name:           "custom-provider",
-				SelfManagement: false,
-			},
+			spec:        kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Name: "custom"}},
+			want:        kcmv1.StateManagementProviderConfig{Name: "custom"},
 		},
 		{
-			description: "provider name is set, config is not set, self management is set to true",
-			spec: kcmv1.ServiceSpec{
-				Provider: kcmv1.StateManagementProviderConfig{
-					Name:           "custom-provider",
-					SelfManagement: true,
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name:           "custom-provider",
-				SelfManagement: true,
-			},
+			description: "both provider name and config are set",
+			spec:        kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Name: "custom", Config: raw}},
+			want:        kcmv1.StateManagementProviderConfig{Name: "custom", Config: raw},
 		},
-		{
-			description: "provider name is set, config is set",
-			spec: kcmv1.ServiceSpec{
-				Provider: kcmv1.StateManagementProviderConfig{
-					Name: "custom-provider",
-					Config: &apiextv1.JSON{
-						Raw: []byte(`
-{
-  "policyRefs":
-  [
-    {
-      "namespace":"policy-namespace",
-      "name":"policy-name",
-      "kind":"ConfigMap",
-      "deploymentType":"Remote"
-    }
-  ],
-  "syncMode":"OneTime",
-  "continueOnError":true
-}`),
-					},
-					SelfManagement: false,
-				},
-			},
-			want: kcmv1.StateManagementProviderConfig{
-				Name: "custom-provider",
-				Config: &apiextv1.JSON{
-					Raw: []byte(`
-{
-  "policyRefs":
-  [
-    {
-      "namespace":"policy-namespace",
-      "name":"policy-name",
-      "kind":"ConfigMap",
-      "deploymentType":"Remote"
-    }
-  ],
-  "syncMode":"OneTime",
-  "continueOnError":true
-}`),
-				},
-				SelfManagement: false,
-			},
-		},
-	}
-
-	for _, tc := range testCases {
+	} {
 		t.Run(tc.description, func(t *testing.T) {
 			t.Parallel()
-			f(t, tc)
+			require.Equal(t, tc.want, StateManagementProviderConfigFromServiceSpec(tc.spec))
 		})
 	}
 }
@@ -1692,6 +1570,7 @@ func Test_GetServiceSetWithOperation_NoSpuriousUpdates(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	const (
 		cdNamespace  = "test-ns"
@@ -1736,13 +1615,13 @@ func Test_GetServiceSetWithOperation_NoSpuriousUpdates(t *testing.T) {
 		},
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name:      cdName,
 		Namespace: cdNamespace,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Template:   "sample-template",
 			Credential: "sample-credential",
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Provider: kcmv1.StateManagementProviderConfig{
 					Name: providerName,
 				},
@@ -1811,8 +1690,9 @@ func Test_FilterServiceDependencies_Order(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "test-cd", Namespace: "test-ns",
 	}
 
@@ -1853,13 +1733,14 @@ func Test_FilterServiceDependencies_Order(t *testing.T) {
 func Test_FilterServiceDependencies_VersionGate(t *testing.T) {
 	t.Parallel()
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "test-cd", Namespace: "test-cd-ns",
 	}
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	makeServiceSet := func(spec []kcmv1.ServiceWithValues, status []kcmv1.ServiceState) *kcmv1.ServiceSet {
 		return &kcmv1.ServiceSet{
@@ -2060,13 +1941,14 @@ func Test_FilterServiceDependencies_VersionGate(t *testing.T) {
 func Test_FilterServiceDependencies_UpgradeOrdering(t *testing.T) {
 	t.Parallel()
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "test-cd", Namespace: "test-cd-ns",
 	}
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	desired := []kcmv1.Service{
 		{Namespace: "kof", Name: "cm", Template: "cm", Version: "v2"},
@@ -2200,6 +2082,7 @@ func Test_fetchServiceSet(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	const (
 		sysNS   = "kcm-system"
@@ -2217,17 +2100,17 @@ func Test_fetchServiceSet(t *testing.T) {
 			Build()
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNS,
 	}
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
 	}
 
 	tests := []struct {
 		name    string
-		mcs     *kcmv1.MultiClusterService
-		cd      *kcmv1.ClusterDeployment
+		mcs     *kcmv2.MultiClusterService
+		cd      *kcmv2.ClusterDeployment
 		objects []client.Object
 		// wantEmpty means we expect the zero-value ServiceSet — no ServiceSet found.
 		wantEmpty   bool
@@ -2470,6 +2353,7 @@ func Test_GetServiceSetWithOperation_DependencyOrder(t *testing.T) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	const (
 		cdNamespace  = "test-ns"
@@ -2544,11 +2428,11 @@ func Test_GetServiceSetWithOperation_DependencyOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Name:      cdName,
 				Namespace: cdNamespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
-					ServiceSpec: kcmv1.ServiceSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
+					ServiceSpec: kcmv2.ServiceSpec{
 						Provider: kcmv1.StateManagementProviderConfig{Name: providerName},
 						Services: tc.desired,
 					},

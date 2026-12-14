@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/providerinterface"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	schemeutil "github.com/K0rdent/kcm/internal/util/scheme"
@@ -30,20 +31,20 @@ import (
 
 // ClusterDeployReload validates that the given [github.com/K0rdent/kcm/api/v1beta1.ClusterDeployment]
 // does not request the unsupported reload feature.
-func ClusterDeployReload(cd *kcmv1.ClusterDeployment) error {
+func ClusterDeployReload(cd *kcmv2.ClusterDeployment) error {
 	return serviceSpecReload(cd.Spec.ServiceSpec)
 }
 
 // ClusterDeployDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta1.ClusterDeployment]
 // does not request the unsupported ContinuousWithDriftDetection sync mode.
-func ClusterDeployDriftDetection(cd *kcmv1.ClusterDeployment) error {
+func ClusterDeployDriftDetection(cd *kcmv2.ClusterDeployment) error {
 	return serviceSpecDriftDetection(cd.Spec.ServiceSpec)
 }
 
 // ClusterDeployCredential validates a [github.com/K0rdent/kcm/api/v1beta1.Credential] object referred
 // in the given [github.com/K0rdent/kcm/api/v1beta1.ClusterDeployment] is ready and
 // supported by the given [github.com/K0rdent/kcm/api/v1beta1.ClusterTemplate].
-func ClusterDeployCredential(ctx context.Context, cl client.Client, systemNamespace string, cd *kcmv1.ClusterDeployment, clusterTemplate *kcmv1.ClusterTemplate) error {
+func ClusterDeployCredential(ctx context.Context, cl client.Client, systemNamespace string, cd *kcmv2.ClusterDeployment, clusterTemplate *kcmv1.ClusterTemplate) error {
 	if len(clusterTemplate.Status.Providers) == 0 {
 		return fmt.Errorf("no providers have been found in the ClusterTemplate %s", client.ObjectKeyFromObject(clusterTemplate))
 	}
@@ -139,7 +140,7 @@ func isCredIdentitySupportsClusterTemplate(ctx context.Context, mgmtClient clien
 	return nil
 }
 
-func ClusterDeploymentDeletionAllowed(ctx context.Context, mgmtClient client.Client, cld *kcmv1.ClusterDeployment) error {
+func ClusterDeploymentDeletionAllowed(ctx context.Context, mgmtClient client.Client, cld *kcmv2.ClusterDeployment) error {
 	regions := &kcmv1.RegionList{}
 	err := mgmtClient.List(ctx, regions)
 	if err != nil {

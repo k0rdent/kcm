@@ -49,6 +49,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/record"
 	"github.com/K0rdent/kcm/internal/serviceset"
 	helmutil "github.com/K0rdent/kcm/internal/util/helm"
@@ -69,7 +70,6 @@ const (
 )
 
 var (
-	errEmptyConfig                  = errors.New("empty config")
 	errBuildProfileFromConfigFailed = errors.New("failed to build profile from config")
 	errBuildHelmChartsFailed        = errors.New("failed to build helm charts")
 	errBuildKustomizationRefsFailed = errors.New("failed to build kustomization refs")
@@ -919,7 +919,7 @@ func (r *ServiceSetReconciler) profileSpec(ctx context.Context, rgnClient client
 			APIVersion: libsveltosv1beta1.GroupVersion.WithKind(libsveltosv1beta1.SveltosClusterKind).GroupVersion().String(),
 		}
 	} else {
-		cd := new(kcmv1.ClusterDeployment)
+		cd := new(kcmv2.ClusterDeployment)
 		key := client.ObjectKey{
 			Namespace: serviceSet.Namespace,
 			Name:      serviceSet.Spec.Cluster,
@@ -949,7 +949,7 @@ func (r *ServiceSetReconciler) profileSpec(ctx context.Context, rgnClient client
 	}
 
 	spec, err := buildProfileSpec(serviceSet.Spec.Provider.Config)
-	if err != nil && !errors.Is(err, errEmptyConfig) {
+	if err != nil {
 		return nil, errors.Join(errBuildProfileFromConfigFailed, err)
 	}
 	spec.ClusterSelector = clusterSelector
@@ -1668,13 +1668,13 @@ func convertHelmOptions(options *kcmv1.ServiceHelmOptions) *addoncontrollerv1bet
 // configuration.
 func buildProfileSpec(config *apiextv1.JSON) (*addoncontrollerv1beta1.Spec, error) {
 	spec := new(addoncontrollerv1beta1.Spec)
-	if config == nil {
-		return spec, errEmptyConfig
-	}
 	params := new(profileConfig)
-	err := json.Unmarshal(config.Raw, params)
-	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
+	// No config means the defaults: in particular the default priority, whose tier is
+	// MaxInt32-100, not the Sveltos default tier 100 applyProfileSpecDefaults would pick.
+	if config != nil {
+		if err := json.Unmarshal(config.Raw, params); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
+		}
 	}
 
 	tier, err := priorityToTier(pointerutil.Deref(params.Priority, int32(defaultTier)))
@@ -1796,7 +1796,7 @@ func fillNotDeployedServices(serviceSet *kcmv1.ServiceSet, now func() time.Time)
 }
 
 // TODO: refactor, see: https://github.com/k0rdent/kcm/issues/1586
-func projectTemplateResourceRefs(cd *kcmv1.ClusterDeployment, cred *kcmv1.Credential) []addoncontrollerv1beta1.TemplateResourceRef {
+func projectTemplateResourceRefs(cd *kcmv2.ClusterDeployment, cred *kcmv1.Credential) []addoncontrollerv1beta1.TemplateResourceRef {
 	if cd.Spec.PropagateCredentials == nil || cred.Spec.IdentityRef == nil || !*cd.Spec.PropagateCredentials {
 		return nil
 	}
@@ -1824,7 +1824,7 @@ func projectTemplateResourceRefs(cd *kcmv1.ClusterDeployment, cred *kcmv1.Creden
 }
 
 // TODO: refactor, see: https://github.com/k0rdent/kcm/issues/1586
-func projectPolicyRefs(cd *kcmv1.ClusterDeployment, cred *kcmv1.Credential) []addoncontrollerv1beta1.PolicyRef {
+func projectPolicyRefs(cd *kcmv2.ClusterDeployment, cred *kcmv1.Credential) []addoncontrollerv1beta1.PolicyRef {
 	if cd.Spec.PropagateCredentials == nil || cred.Spec.IdentityRef == nil || !*cd.Spec.PropagateCredentials {
 		return nil
 	}
@@ -1944,7 +1944,7 @@ func resolveRegionalClient(
 		}
 	}
 
-	cd := new(kcmv1.ClusterDeployment)
+	cd := new(kcmv2.ClusterDeployment)
 	if err := cl.Get(ctx, clusterKey, cd); err != nil {
 		return nil, fmt.Errorf("failed to get ClusterDeployment %s: %w", clusterKey, err)
 	}
@@ -2025,7 +2025,7 @@ func clusterReference(serviceSet *kcmv1.ServiceSet) *corev1.ObjectReference {
 		Kind:       kcmv1.ClusterDeploymentKind,
 		Name:       serviceSet.Spec.Cluster,
 		Namespace:  serviceSet.Namespace,
-		APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+		APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 	}
 }
 

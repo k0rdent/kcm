@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/test/objects/clusterauditpolicy"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
 	"github.com/K0rdent/kcm/test/scheme"
@@ -158,7 +159,7 @@ func TestClusterAuditPolicyValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv1.ExtractClusterAuditPolicyNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment).
 				Build()
 			validator := &ClusterAuditPolicyValidator{Client: c}
 			_, err := validator.ValidateDelete(ctx, tt.clAuditPolicy)

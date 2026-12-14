@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
@@ -41,7 +42,7 @@ func Test_capiClusterConditionDrifted(t *testing.T) {
 	readyConds := getCAPIClusterReadyConditions()
 
 	tests := map[string]struct {
-		cd          *kcmv1.ClusterDeployment
+		cd          *kcmv2.ClusterDeployment
 		cluster     *clusterapiv1.Cluster
 		listErr     error
 		wantChanged bool
@@ -308,7 +309,7 @@ func Test_capiClusterPollEnqueue(t *testing.T) {
 			if tc.listErr != nil {
 				builder = builder.WithInterceptorFuncs(interceptor.Funcs{
 					List: func(_ context.Context, _ client.WithWatch, list client.ObjectList, _ ...client.ListOption) error {
-						if _, ok := list.(*kcmv1.ClusterDeploymentList); ok {
+						if _, ok := list.(*kcmv2.ClusterDeploymentList); ok {
 							return tc.listErr
 						}
 						return nil
@@ -337,13 +338,13 @@ func Test_capiClusterPollEnqueue(t *testing.T) {
 	}
 }
 
-func newClusterDeployment(t *testing.T, name string, mutators ...func(*kcmv1.ClusterDeployment)) *kcmv1.ClusterDeployment {
+func newClusterDeployment(t *testing.T, name string, mutators ...func(*kcmv2.ClusterDeployment)) *kcmv2.ClusterDeployment {
 	t.Helper()
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name:      name,
 		Namespace: pollerTestNamespace,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Credential: name + "-cred",
 		},
 	}
@@ -374,22 +375,22 @@ func newCAPICluster(t *testing.T, name string, conditions []metav1.Condition) *c
 	}
 }
 
-func withCondition(c metav1.Condition) func(*kcmv1.ClusterDeployment) {
-	return func(cd *kcmv1.ClusterDeployment) {
+func withCondition(c metav1.Condition) func(*kcmv2.ClusterDeployment) {
+	return func(cd *kcmv2.ClusterDeployment) {
 		apimeta.SetStatusCondition(&cd.Status.Conditions, c)
 	}
 }
 
-func withDeletionTimestamp() func(*kcmv1.ClusterDeployment) {
-	return func(cd *kcmv1.ClusterDeployment) {
+func withDeletionTimestamp() func(*kcmv2.ClusterDeployment) {
+	return func(cd *kcmv2.ClusterDeployment) {
 		now := metav1.Now()
 		cd.DeletionTimestamp = &now
 		cd.Finalizers = []string{"kcm.k0rdent.io/test"}
 	}
 }
 
-func withDryRun() func(*kcmv1.ClusterDeployment) {
-	return func(cd *kcmv1.ClusterDeployment) {
+func withDryRun() func(*kcmv2.ClusterDeployment) {
+	return func(cd *kcmv2.ClusterDeployment) {
 		cd.Spec.DryRun = true
 	}
 }
@@ -397,10 +398,10 @@ func withDryRun() func(*kcmv1.ClusterDeployment) {
 // withMatchingSummaryCondition seeds the CD with the exact CAPIClusterSummary
 // condition the poller would compute for the given CAPI Cluster, so the diff
 // comparison reports no drift.
-func withMatchingSummaryCondition(t *testing.T, cluster *clusterapiv1.Cluster) func(*kcmv1.ClusterDeployment) {
+func withMatchingSummaryCondition(t *testing.T, cluster *clusterapiv1.Cluster) func(*kcmv2.ClusterDeployment) {
 	t.Helper()
 
-	return func(cd *kcmv1.ClusterDeployment) {
+	return func(cd *kcmv2.ClusterDeployment) {
 		cond, err := conditionsutil.GetCAPIClusterSummaryCondition(cd, cluster)
 		if err != nil {
 			t.Fatalf("GetCAPIClusterSummaryCondition: %v", err)
@@ -409,7 +410,7 @@ func withMatchingSummaryCondition(t *testing.T, cluster *clusterapiv1.Cluster) f
 	}
 }
 
-func enqueuedNames(t *testing.T, cds []*kcmv1.ClusterDeployment) []string {
+func enqueuedNames(t *testing.T, cds []*kcmv2.ClusterDeployment) []string {
 	t.Helper()
 
 	out := make([]string, len(cds))

@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -34,7 +35,7 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			Build()
 
 		got, err := getInUseProvidersWithContracts(context.Background(), c, pTpl)
@@ -54,7 +55,7 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct).
 			Build()
 
@@ -79,15 +80,15 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 				ProviderContracts: kcmv1.CompatibilityContracts{"aws": "v1beta1"},
 			},
 		}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec:   kcmv1.ClusterDeploymentSpec{Template: "ct1"},
+			Spec:   kcmv2.ClusterDeploymentSpec{Template: "ct1"},
 			Status: kcmv1.ClusterDeploymentStatus{Region: "region1"},
 		}
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 
@@ -136,15 +137,15 @@ func TestProvidersInUseFor(t *testing.T) {
 				ProviderContracts: kcmv1.CompatibilityContracts{"aws": "v1beta1"},
 			},
 		}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{Template: "ct1"},
+			Spec: kcmv2.ClusterDeploymentSpec{Template: "ct1"},
 			// Status.Region left empty: management-level (non-regional) deployment
 		}
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 
@@ -168,15 +169,15 @@ func TestProvidersInUseFor(t *testing.T) {
 				ProviderContracts: kcmv1.CompatibilityContracts{"aws": "v1beta1"},
 			},
 		}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec:   kcmv1.ClusterDeploymentSpec{Template: "ct1"},
+			Spec:   kcmv2.ClusterDeploymentSpec{Template: "ct1"},
 			Status: kcmv1.ClusterDeploymentStatus{Region: "other-region"},
 		}
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 

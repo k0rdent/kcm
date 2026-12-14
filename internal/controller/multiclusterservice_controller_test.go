@@ -43,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/serviceset"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
@@ -52,15 +53,15 @@ import (
 // that self-manages, matches a CD via ClusterSelector "test": "true", and references a
 // nonexistent ServiceTemplate so it never produces any ServiceSet. Used as a dependency MCS in
 // tests exercising okToReconcileServiceSet's blocking behavior.
-func createFailingSelfManagingDependency(name string, reconciler *MultiClusterServiceReconciler) *kcmv1.MultiClusterService {
-	failingMCS := &kcmv1.MultiClusterService{
+func createFailingSelfManagingDependency(name string, reconciler *MultiClusterServiceReconciler) *kcmv2.MultiClusterService {
+	failingMCS := &kcmv2.MultiClusterService{
 		Name:   name,
 		Labels: map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{
 				MatchLabels: map[string]string{"test": "true"},
 			},
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Provider: kcmv1.StateManagementProviderConfig{
 					Name:           kubeutil.DefaultStateManagementProvider,
 					SelfManagement: true,
@@ -73,14 +74,14 @@ func createFailingSelfManagingDependency(name string, reconciler *MultiClusterSe
 	}
 	Expect(k8sClient.Create(ctx, failingMCS)).To(Succeed())
 	DeferCleanup(func() {
-		got := &kcmv1.MultiClusterService{}
+		got := &kcmv2.MultiClusterService{}
 		if err := k8sClient.Get(ctx, client.ObjectKey{Name: name}, got); err == nil {
 			Expect(k8sClient.Delete(ctx, got)).To(Succeed())
 		}
 	})
 
 	Eventually(func(g Gomega) {
-		g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: name}, &kcmv1.MultiClusterService{})).To(Succeed())
+		g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: name}, &kcmv2.MultiClusterService{})).To(Succeed())
 	}).Should(Succeed())
 
 	Eventually(func(g Gomega) {
@@ -128,8 +129,8 @@ var _ = Describe("MultiClusterService Controller", func() {
 		serviceTemplate := &kcmv1.ServiceTemplate{}
 		serviceTemplate2 := &kcmv1.ServiceTemplate{}
 		serviceTemplate3 := &kcmv1.ServiceTemplate{}
-		multiClusterService := &kcmv1.MultiClusterService{}
-		clusterDeployment := kcmv1.ClusterDeployment{}
+		multiClusterService := &kcmv2.MultiClusterService{}
+		clusterDeployment := kcmv2.ClusterDeployment{}
 		serviceSet := kcmv1.ServiceSet{}
 		mgmtServiceSet := kcmv1.ServiceSet{}
 
@@ -272,13 +273,13 @@ var _ = Describe("MultiClusterService Controller", func() {
 			}
 
 			By("creating ClusterDeployment resource", func() {
-				clusterDeployment = kcmv1.ClusterDeployment{
+				clusterDeployment = kcmv2.ClusterDeployment{
 					GenerateName: clusterDeploymentName + "-",
 					Namespace:    namespace.Name,
 					Labels: map[string]string{
 						"test": "true",
 					},
-					Spec: kcmv1.ClusterDeploymentSpec{
+					Spec: kcmv2.ClusterDeploymentSpec{
 						Template:   "sample-template",
 						Credential: "sample-credential",
 						Config: &apiextv1.JSON{
@@ -319,7 +320,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 			By("creating MultiClusterService")
 			err = k8sClient.Get(ctx, multiClusterServiceRef, multiClusterService)
 			if err != nil && apierrors.IsNotFound(err) {
-				multiClusterService = &kcmv1.MultiClusterService{
+				multiClusterService = &kcmv2.MultiClusterService{
 					Name:   multiClusterServiceName,
 					Labels: map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
 					Finalizers: []string{
@@ -328,13 +329,13 @@ var _ = Describe("MultiClusterService Controller", func() {
 						// to avoid having to call reconcile multiple times for this test.
 						kcmv1.MultiClusterServiceFinalizer,
 					},
-					Spec: kcmv1.MultiClusterServiceSpec{
+					Spec: kcmv2.MultiClusterServiceSpec{
 						ClusterSelector: metav1.LabelSelector{
 							MatchLabels: map[string]string{
 								"test": "true",
 							},
 						},
-						ServiceSpec: kcmv1.ServiceSpec{
+						ServiceSpec: kcmv2.ServiceSpec{
 							Provider: kcmv1.StateManagementProviderConfig{
 								Name: kubeutil.DefaultStateManagementProvider,
 							},
@@ -373,7 +374,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 			// object stuck Terminating, which would cause subsequent tests to reuse a
 			// stale MCS (BeforeEach's NotFound guard skips re-creation). Clear the
 			// finalizer and wait for real deletion so each test starts fresh.
-			mcsToDelete := &kcmv1.MultiClusterService{}
+			mcsToDelete := &kcmv2.MultiClusterService{}
 			if err := k8sClient.Get(ctx, multiClusterServiceRef, mcsToDelete); err == nil {
 				if len(mcsToDelete.Finalizers) > 0 {
 					mcsToDelete.Finalizers = nil
@@ -381,7 +382,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}
 				Expect(k8sClient.Delete(ctx, mcsToDelete)).To(Succeed())
 				Eventually(func() bool {
-					return apierrors.IsNotFound(k8sClient.Get(ctx, multiClusterServiceRef, &kcmv1.MultiClusterService{}))
+					return apierrors.IsNotFound(k8sClient.Get(ctx, multiClusterServiceRef, &kcmv2.MultiClusterService{}))
 				}).Should(BeTrue())
 			} else if !apierrors.IsNotFound(err) {
 				Expect(err).ToNot(HaveOccurred())
@@ -511,14 +512,14 @@ var _ = Describe("MultiClusterService Controller", func() {
 			const siblingMCSName = "test-multiclusterservice-dependency"
 
 			By("creating a sibling MCS that the test MCS will DependsOn", func() {
-				sibling := &kcmv1.MultiClusterService{
+				sibling := &kcmv2.MultiClusterService{
 					Name:   siblingMCSName,
 					Labels: map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
-					Spec: kcmv1.MultiClusterServiceSpec{
+					Spec: kcmv2.MultiClusterServiceSpec{
 						ClusterSelector: metav1.LabelSelector{
 							MatchLabels: map[string]string{"test": "true"},
 						},
-						ServiceSpec: kcmv1.ServiceSpec{
+						ServiceSpec: kcmv2.ServiceSpec{
 							Provider: kcmv1.StateManagementProviderConfig{
 								Name: kubeutil.DefaultStateManagementProvider,
 							},
@@ -530,7 +531,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}
 				Expect(k8sClient.Create(ctx, sibling)).To(Succeed())
 				DeferCleanup(func() {
-					got := &kcmv1.MultiClusterService{}
+					got := &kcmv2.MultiClusterService{}
 					if err := k8sClient.Get(ctx, client.ObjectKey{Name: siblingMCSName}, got); err == nil {
 						Expect(k8sClient.Delete(ctx, got)).To(Succeed())
 					}
@@ -541,7 +542,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				// path. okToReconcileServiceSet must be able to Get the sibling
 				// MCS object for the dependency check to engage.
 				Eventually(func(g Gomega) {
-					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: siblingMCSName}, &kcmv1.MultiClusterService{})).To(Succeed())
+					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: siblingMCSName}, &kcmv2.MultiClusterService{})).To(Succeed())
 				}).Should(Succeed())
 			})
 
@@ -556,7 +557,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				// otherwise the first Reconcile would see the old spec, find
 				// no dependencies to check, and create the ServiceSet.
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.DependsOn).To(ContainElement(siblingMCSName))
 				}).Should(Succeed())
@@ -647,7 +648,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.DependsOn).To(ContainElement(failingMCSName))
 					g.Expect(fresh.Spec.ServiceSpec.Provider.SelfManagement).To(BeTrue())
@@ -680,7 +681,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: failingMCSName}, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.ServiceSpec.Provider.SelfManagement).To(BeFalse())
 				}).Should(Succeed())
@@ -739,7 +740,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.DependsOn).To(ContainElement(failingMCSName))
 					g.Expect(fresh.Spec.ServiceSpec.Provider.SelfManagement).To(BeTrue())
@@ -772,7 +773,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: failingMCSName}, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.ClusterSelector.MatchLabels).To(BeEmpty())
 					g.Expect(fresh.Spec.ServiceSpec.Provider.SelfManagement).To(BeTrue())
@@ -855,7 +856,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.DependsOn).To(ContainElement(failingMCSName))
 					g.Expect(fresh.Spec.ServiceSpec.Provider.SelfManagement).To(BeTrue())
@@ -880,7 +881,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: failingMCSName}, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.ClusterSelector.MatchLabels).To(BeEmpty())
 				}).Should(Succeed())
@@ -904,7 +905,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 						Kind:       kcmv1.ClusterDeploymentKind,
 						Name:       clusterDeployment.Name,
 						Namespace:  clusterDeployment.Namespace,
-						APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+						APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 					}
 					ss.Status.Deployed = true
 					g.Expect(k8sClient.Status().Update(ctx, ss)).To(Succeed())
@@ -936,7 +937,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 				}).Should(Succeed())
 
 				Eventually(func(g Gomega) {
-					fresh := &kcmv1.MultiClusterService{}
+					fresh := &kcmv2.MultiClusterService{}
 					g.Expect(mgrClient.Get(ctx, client.ObjectKey{Name: failingMCSName}, fresh)).To(Succeed())
 					g.Expect(fresh.Spec.ClusterSelector.MatchLabels).To(HaveKeyWithValue("test", "true"))
 				}).Should(Succeed())
@@ -1003,7 +1004,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 
 			By("removing the matching label from the ClusterDeployment so it diverges from the selector")
 			Eventually(func(g Gomega) {
-				fresh := &kcmv1.ClusterDeployment{}
+				fresh := &kcmv2.ClusterDeployment{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), fresh)).To(Succeed())
 				delete(fresh.Labels, "test")
 				g.Expect(k8sClient.Update(ctx, fresh)).To(Succeed())
@@ -1016,11 +1017,11 @@ var _ = Describe("MultiClusterService Controller", func() {
 			// the ServiceSet alone.
 			By("waiting for the mgrClient cache to observe both spec changes")
 			Eventually(func(g Gomega) {
-				observedMCS := &kcmv1.MultiClusterService{}
+				observedMCS := &kcmv2.MultiClusterService{}
 				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
 				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
 
-				observedCD := &kcmv1.ClusterDeployment{}
+				observedCD := &kcmv2.ClusterDeployment{}
 				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), observedCD)).To(Succeed())
 				g.Expect(observedCD.Labels).NotTo(HaveKey("test"))
 			}).Should(Succeed())
@@ -1062,7 +1063,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 
 			By("waiting for the mgrClient cache to observe the cleared selector and the flag")
 			Eventually(func(g Gomega) {
-				observedMCS := &kcmv1.MultiClusterService{}
+				observedMCS := &kcmv2.MultiClusterService{}
 				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
 				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
 				g.Expect(observedMCS.Spec.ClusterSelector.MatchLabels).To(BeEmpty())
@@ -1120,7 +1121,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 			// leaving the ServiceSet alone.
 			By("waiting for the mgrClient cache to observe both spec changes")
 			Eventually(func(g Gomega) {
-				observedMCS := &kcmv1.MultiClusterService{}
+				observedMCS := &kcmv2.MultiClusterService{}
 				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
 				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
 				g.Expect(observedMCS.Spec.ServiceSpec.Provider.SelfManagement).To(BeFalse())
@@ -1177,14 +1178,14 @@ var _ = Describe("MultiClusterService Controller", func() {
 			// recreates it, and every later assertion in this spec fails.
 			By("waiting for the mgrClient cache to observe KeepServicesOnSelectorMismatch")
 			Eventually(func(g Gomega) {
-				observedMCS := &kcmv1.MultiClusterService{}
+				observedMCS := &kcmv2.MultiClusterService{}
 				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
 				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
 			}).Should(Succeed())
 
 			By("removing the matching label from the ClusterDeployment so the ServiceSet is preserved")
 			Eventually(func(g Gomega) {
-				fresh := &kcmv1.ClusterDeployment{}
+				fresh := &kcmv2.ClusterDeployment{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), fresh)).To(Succeed())
 				delete(fresh.Labels, "test")
 				g.Expect(k8sClient.Update(ctx, fresh)).To(Succeed())
@@ -1192,7 +1193,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 
 			By("waiting for the mgrClient cache to observe the label removal")
 			Eventually(func(g Gomega) {
-				observedCD := &kcmv1.ClusterDeployment{}
+				observedCD := &kcmv2.ClusterDeployment{}
 				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), observedCD)).To(Succeed())
 				g.Expect(observedCD.Labels).NotTo(HaveKey("test"))
 			}).Should(Succeed())
@@ -1222,7 +1223,7 @@ var _ = Describe("MultiClusterService Controller", func() {
 
 			By("re-adding the matching label to the ClusterDeployment so it matches the selector again")
 			Eventually(func(g Gomega) {
-				fresh := &kcmv1.ClusterDeployment{}
+				fresh := &kcmv2.ClusterDeployment{}
 				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), fresh)).To(Succeed())
 				if fresh.Labels == nil {
 					fresh.Labels = map[string]string{}
@@ -1233,11 +1234,11 @@ var _ = Describe("MultiClusterService Controller", func() {
 
 			By("waiting for the mgrClient cache to observe the rematch and the new Services entry")
 			Eventually(func(g Gomega) {
-				observedCD := &kcmv1.ClusterDeployment{}
+				observedCD := &kcmv2.ClusterDeployment{}
 				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), observedCD)).To(Succeed())
 				g.Expect(observedCD.Labels).To(HaveKeyWithValue("test", "true"))
 
-				observedMCS := &kcmv1.MultiClusterService{}
+				observedMCS := &kcmv2.MultiClusterService{}
 				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
 				g.Expect(observedMCS.Spec.ServiceSpec.Services).To(HaveLen(initialServicesCount + 1))
 			}).Should(Succeed())
@@ -1396,18 +1397,18 @@ func Test_Reconcile_mixedErrorAndBlockedPersistsMatchingClusters(t *testing.T) {
 	)
 
 	matchingLabels := map[string]string{"test": "true"}
-	newCD := func(name string) *kcmv1.ClusterDeployment {
-		return &kcmv1.ClusterDeployment{
+	newCD := func(name string) *kcmv2.ClusterDeployment {
+		return &kcmv2.ClusterDeployment{
 			Name: name, Namespace: cdNamespace, Labels: matchingLabels,
 		}
 	}
 	cdErr, cdBlocked := newCD(cdErrName), newCD(cdBlockName)
 
-	depMCS := &kcmv1.MultiClusterService{
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}},
 			},
 		},
@@ -1416,11 +1417,11 @@ func Test_Reconcile_mixedErrorAndBlockedPersistsMatchingClusters(t *testing.T) {
 	// The MCS under test declares no services of its own, so template/service-dependency
 	// validation passes trivially and the only thing gating its ServiceSets is depMCS.
 	// KeepServicesOnSelectorMismatch avoids the cleanup pass, which is irrelevant here.
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name:       mcsName,
 		Finalizers: []string{kcmv1.MultiClusterServiceFinalizer},
 		Labels:     map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector:                metav1.LabelSelector{MatchLabels: matchingLabels},
 			DependsOn:                      []string{depMCSName},
 			KeepServicesOnSelectorMismatch: true,
@@ -1439,7 +1440,7 @@ func Test_Reconcile_mixedErrorAndBlockedPersistsMatchingClusters(t *testing.T) {
 	c := fake.NewClientBuilder().
 		WithScheme(testscheme.Scheme).
 		WithObjects(mcs, depMCS, cdErr, cdBlocked, mgmt, depTemplate).
-		WithStatusSubresource(&kcmv1.MultiClusterService{}).
+		WithStatusSubresource(&kcmv2.MultiClusterService{}).
 		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -1462,7 +1463,7 @@ func Test_Reconcile_mixedErrorAndBlockedPersistsMatchingClusters(t *testing.T) {
 		t.Fatal("expected the real error from the failing cluster to be propagated, got nil")
 	}
 
-	got := &kcmv1.MultiClusterService{}
+	got := &kcmv2.MultiClusterService{}
 	if getErr := c.Get(t.Context(), client.ObjectKey{Name: mcsName}, got); getErr != nil {
 		t.Fatalf("failed to get the reconciled MultiClusterService: %v", getErr)
 	}
@@ -1513,23 +1514,23 @@ func Test_Reconcile_dependencyCheckErrorReportsUnknown(t *testing.T) {
 	)
 
 	matchingLabels := map[string]string{"test": "true"}
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace, Labels: matchingLabels,
 	}
-	depMCS := &kcmv1.MultiClusterService{
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}},
 			},
 		},
 	}
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name:       mcsName,
 		Finalizers: []string{kcmv1.MultiClusterServiceFinalizer},
 		Labels:     map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector:                metav1.LabelSelector{MatchLabels: matchingLabels},
 			DependsOn:                      []string{depMCSName},
 			KeepServicesOnSelectorMismatch: true,
@@ -1550,7 +1551,7 @@ func Test_Reconcile_dependencyCheckErrorReportsUnknown(t *testing.T) {
 	c := fake.NewClientBuilder().
 		WithScheme(testscheme.Scheme).
 		WithObjects(mcs, depMCS, cd, mgmt, depTemplate).
-		WithStatusSubresource(&kcmv1.MultiClusterService{}).
+		WithStatusSubresource(&kcmv2.MultiClusterService{}).
 		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -1573,7 +1574,7 @@ func Test_Reconcile_dependencyCheckErrorReportsUnknown(t *testing.T) {
 		t.Fatal("expected the real dependency-check error to be propagated, got nil")
 	}
 
-	got := &kcmv1.MultiClusterService{}
+	got := &kcmv2.MultiClusterService{}
 	if getErr := c.Get(t.Context(), client.ObjectKey{Name: mcsName}, got); getErr != nil {
 		t.Fatalf("failed to get the reconciled MultiClusterService: %v", getErr)
 	}
@@ -1605,24 +1606,24 @@ func Test_Reconcile_resolvesDependenciesOncePerReconcile(t *testing.T) {
 	)
 
 	matchingLabels := map[string]string{"test": "true"}
-	cd1 := &kcmv1.ClusterDeployment{Name: "cd1", Namespace: cdNamespace, Labels: matchingLabels}
-	cd2 := &kcmv1.ClusterDeployment{Name: "cd2", Namespace: cdNamespace, Labels: matchingLabels}
-	depMCS := &kcmv1.MultiClusterService{
+	cd1 := &kcmv2.ClusterDeployment{Name: "cd1", Namespace: cdNamespace, Labels: matchingLabels}
+	cd2 := &kcmv2.ClusterDeployment{Name: "cd2", Namespace: cdNamespace, Labels: matchingLabels}
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}},
 			},
 		},
 	}
 	// depMCS never gets a ServiceSet for either cd in this test, so both cd1 and cd2 stay
 	// blocked on it - exercising okToReconcileServiceSet for both targets.
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name:       mcsName,
 		Finalizers: []string{kcmv1.MultiClusterServiceFinalizer},
 		Labels:     map[string]string{kcmv1.GenericComponentNameLabel: kcmv1.GenericComponentLabelValueKCM},
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
 			DependsOn:       []string{depMCSName},
 		},
@@ -1633,11 +1634,11 @@ func Test_Reconcile_resolvesDependenciesOncePerReconcile(t *testing.T) {
 	c := fake.NewClientBuilder().
 		WithScheme(testscheme.Scheme).
 		WithObjects(mcs, depMCS, cd1, cd2, mgmt).
-		WithStatusSubresource(&kcmv1.MultiClusterService{}).
+		WithStatusSubresource(&kcmv2.MultiClusterService{}).
 		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-				if _, ok := obj.(*kcmv1.MultiClusterService); ok && key.Name == depMCSName {
+				if _, ok := obj.(*kcmv2.MultiClusterService); ok && key.Name == depMCSName {
 					depMCSGets++
 				}
 				return c.Get(ctx, key, obj, opts...)
@@ -1659,7 +1660,7 @@ func Test_Reconcile_resolvesDependenciesOncePerReconcile(t *testing.T) {
 		t.Errorf("expected the dependency MultiClusterService to be fetched exactly once for 2 matching targets, got %d fetches", depMCSGets)
 	}
 
-	got := &kcmv1.MultiClusterService{}
+	got := &kcmv2.MultiClusterService{}
 	if err := c.Get(t.Context(), client.ObjectKey{Name: mcsName}, got); err != nil {
 		t.Fatalf("failed to get the reconciled MultiClusterService: %v", err)
 	}
@@ -1684,9 +1685,9 @@ func Test_setMatchingClusters_regionalPropagatesAfterUnblock(t *testing.T) {
 		sysNS       = "kcm-system"
 	)
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace,
-		Spec: kcmv1.ClusterDeploymentSpec{Credential: credName},
+		Spec: kcmv2.ClusterDeploymentSpec{Credential: credName},
 	}
 	cred := &kcmv1.Credential{
 		Name: credName, Namespace: cdNamespace,
@@ -1701,7 +1702,7 @@ func Test_setMatchingClusters_regionalPropagatesAfterUnblock(t *testing.T) {
 
 	// Simulate a prior reconcile that observed this cluster while blocked: Regional was never
 	// computed for blocked entries before this fix, so it defaulted to false.
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: "mcs",
 		Status: kcmv1.MultiClusterServiceStatus{
 			MatchingClusters: []kcmv1.MatchingCluster{
@@ -1710,7 +1711,7 @@ func Test_setMatchingClusters_regionalPropagatesAfterUnblock(t *testing.T) {
 						Kind:       kcmv1.ClusterDeploymentKind,
 						Name:       cdName,
 						Namespace:  cdNamespace,
-						APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+						APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 					},
 					Regional: false,
 					Deployed: false,
@@ -1731,7 +1732,7 @@ func Test_setMatchingClusters_regionalPropagatesAfterUnblock(t *testing.T) {
 					Kind:       kcmv1.ClusterDeploymentKind,
 					Name:       cdName,
 					Namespace:  cdNamespace,
-					APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+					APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 				},
 			},
 		},
@@ -1764,9 +1765,9 @@ func Test_setMatchingClusters_regionalPopulatedWhileBlocked(t *testing.T) {
 		sysNS       = "kcm-system"
 	)
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace,
-		Spec: kcmv1.ClusterDeploymentSpec{Credential: credName},
+		Spec: kcmv2.ClusterDeploymentSpec{Credential: credName},
 	}
 	cred := &kcmv1.Credential{
 		Name: credName, Namespace: cdNamespace,
@@ -1779,14 +1780,14 @@ func Test_setMatchingClusters_regionalPopulatedWhileBlocked(t *testing.T) {
 		timeFunc:        func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) },
 	}
 
-	mcs := &kcmv1.MultiClusterService{Name: "mcs"}
+	mcs := &kcmv2.MultiClusterService{Name: "mcs"}
 	blocked := []blockedCluster{
 		{
 			ref: &corev1.ObjectReference{
 				Kind:       kcmv1.ClusterDeploymentKind,
 				Name:       cdName,
 				Namespace:  cdNamespace,
-				APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+				APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 			},
 			msg: "waiting on dependency",
 		},
@@ -1819,9 +1820,9 @@ func Test_setMatchingClusters_regionalPopulatedWhileBlocked(t *testing.T) {
 func Test_setMatchingClusters_selfManagementAndClusterDeploymentNameCollision(t *testing.T) {
 	const sysNS = "kcm-system"
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "mgmt", Namespace: "mgmt",
-		Spec: kcmv1.ClusterDeploymentSpec{Credential: "cred1"},
+		Spec: kcmv2.ClusterDeploymentSpec{Credential: "cred1"},
 	}
 	cred := &kcmv1.Credential{
 		Name: "cred1", Namespace: "mgmt",
@@ -1833,7 +1834,7 @@ func Test_setMatchingClusters_selfManagementAndClusterDeploymentNameCollision(t 
 		timeFunc:        func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) },
 	}
 
-	mcs := &kcmv1.MultiClusterService{Name: "mcs"}
+	mcs := &kcmv2.MultiClusterService{Name: "mcs"}
 	serviceSets := []kcmv1.ServiceSet{
 		{
 			Name: "cd-sset", Namespace: "mgmt",
@@ -1844,7 +1845,7 @@ func Test_setMatchingClusters_selfManagementAndClusterDeploymentNameCollision(t 
 					Kind:       kcmv1.ClusterDeploymentKind,
 					Name:       "mgmt",
 					Namespace:  "mgmt",
-					APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+					APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 				},
 			},
 		},
@@ -1923,7 +1924,7 @@ func Test_setClustersCondition(t *testing.T) {
 			Kind:       kcmv1.ClusterDeploymentKind,
 			Name:       cdName,
 			Namespace:  cdNamespace,
-			APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+			APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 		},
 		msg: "waiting on dependency",
 	}
@@ -1999,7 +2000,7 @@ func Test_setClustersCondition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mcs := &kcmv1.MultiClusterService{Name: "mcs"}
+			mcs := &kcmv2.MultiClusterService{Name: "mcs"}
 			r := &MultiClusterServiceReconciler{SystemNamespace: sysNS}
 			r.setClustersCondition(t.Context(), mcs, tt.totalCount, tt.serviceSets, tt.blocked)
 
@@ -2067,7 +2068,7 @@ func Test_setDependencyReadyCondition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mcs := &kcmv1.MultiClusterService{Name: "mcs", Generation: 3}
+			mcs := &kcmv2.MultiClusterService{Name: "mcs", Generation: 3}
 			r := &MultiClusterServiceReconciler{}
 			r.setDependencyReadyCondition(mcs, tt.blocked, tt.checkErr)
 
@@ -2310,12 +2311,12 @@ func Test_okToReconcileServiceSet(t *testing.T) {
 		}
 	}
 
-	newDepMCS := func(selfManagement bool, clusterSelector metav1.LabelSelector) *kcmv1.MultiClusterService {
-		return &kcmv1.MultiClusterService{
+	newDepMCS := func(selfManagement bool, clusterSelector metav1.LabelSelector) *kcmv2.MultiClusterService {
+		return &kcmv2.MultiClusterService{
 			Name: depMCSName,
-			Spec: kcmv1.MultiClusterServiceSpec{
+			Spec: kcmv2.MultiClusterServiceSpec{
 				ClusterSelector: clusterSelector,
-				ServiceSpec: kcmv1.ServiceSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Provider: kcmv1.StateManagementProviderConfig{SelfManagement: selfManagement},
 					Services: []kcmv1.Service{depService},
 				},
@@ -2323,7 +2324,7 @@ func Test_okToReconcileServiceSet(t *testing.T) {
 		}
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name:      cdName,
 		Namespace: cdNamespace,
 		Labels:    map[string]string{"test": "true"},
@@ -2332,8 +2333,8 @@ func Test_okToReconcileServiceSet(t *testing.T) {
 	tests := []struct {
 		name              string
 		mcsSelfManagement bool
-		cd                *kcmv1.ClusterDeployment // nil to exercise the self-management (mgmt) path
-		depMCS            *kcmv1.MultiClusterService
+		cd                *kcmv2.ClusterDeployment // nil to exercise the self-management (mgmt) path
+		depMCS            *kcmv2.MultiClusterService
 		serviceSet        *kcmv1.ServiceSet
 		templateVersion   string // version of the dependency's ServiceTemplate; empty means it is absent
 		clientInterceptor *interceptor.Funcs
@@ -2347,7 +2348,7 @@ func Test_okToReconcileServiceSet(t *testing.T) {
 			depMCS: newDepMCS(false, matchingSelector),
 			clientInterceptor: &interceptor.Funcs{
 				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-					if _, ok := obj.(*kcmv1.MultiClusterService); ok && key.Name == depMCSName {
+					if _, ok := obj.(*kcmv2.MultiClusterService); ok && key.Name == depMCSName {
 						return errors.New("transient API server error")
 					}
 					return c.Get(ctx, key, obj, opts...)
@@ -2503,11 +2504,11 @@ func Test_okToReconcileServiceSet(t *testing.T) {
 				builder = builder.WithInterceptorFuncs(*tt.clientInterceptor)
 			}
 
-			mcs := &kcmv1.MultiClusterService{
+			mcs := &kcmv2.MultiClusterService{
 				Name: mcsName,
-				Spec: kcmv1.MultiClusterServiceSpec{
+				Spec: kcmv2.MultiClusterServiceSpec{
 					DependsOn: []string{depMCSName},
-					ServiceSpec: kcmv1.ServiceSpec{
+					ServiceSpec: kcmv2.ServiceSpec{
 						Provider: kcmv1.StateManagementProviderConfig{SelfManagement: tt.mcsSelfManagement},
 					},
 				},
@@ -2564,7 +2565,7 @@ func Test_okToReconcileServiceSet_boundedBlockedMessage(t *testing.T) {
 	)
 
 	matchingSelector := metav1.LabelSelector{MatchLabels: map[string]string{"test": "true"}}
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace, Labels: map[string]string{"test": "true"},
 	}
 
@@ -2573,18 +2574,18 @@ func Test_okToReconcileServiceSet_boundedBlockedMessage(t *testing.T) {
 	depNames := []string{"dep1", "dep2", "dep3", "dep4", "dep5"}
 	objs := []client.Object{cd}
 	for _, name := range depNames {
-		objs = append(objs, &kcmv1.MultiClusterService{
+		objs = append(objs, &kcmv2.MultiClusterService{
 			Name: name,
-			Spec: kcmv1.MultiClusterServiceSpec{
+			Spec: kcmv2.MultiClusterServiceSpec{
 				ClusterSelector: matchingSelector,
-				ServiceSpec:     kcmv1.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
+				ServiceSpec:     kcmv2.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
 			},
 		})
 	}
 
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
-		Spec: kcmv1.MultiClusterServiceSpec{DependsOn: depNames},
+		Spec: kcmv2.MultiClusterServiceSpec{DependsOn: depNames},
 	}
 	r := &MultiClusterServiceReconciler{
 		Client:          fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(objs...).Build(),
@@ -2638,16 +2639,16 @@ func Test_okToReconcileServiceSet_errorAndBlocked(t *testing.T) {
 
 	matchingSelector := metav1.LabelSelector{MatchLabels: map[string]string{"test": "true"}}
 	depService := kcmv1.Service{Template: "tmpl", Name: "svc", Namespace: "ns"}
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace, Labels: map[string]string{"test": "true"},
 	}
 
-	newDep := func(name string) *kcmv1.MultiClusterService {
-		return &kcmv1.MultiClusterService{
+	newDep := func(name string) *kcmv2.MultiClusterService {
+		return &kcmv2.MultiClusterService{
 			Name: name,
-			Spec: kcmv1.MultiClusterServiceSpec{
+			Spec: kcmv2.MultiClusterServiceSpec{
 				ClusterSelector: matchingSelector,
-				ServiceSpec:     kcmv1.ServiceSpec{Services: []kcmv1.Service{depService}},
+				ServiceSpec:     kcmv2.ServiceSpec{Services: []kcmv1.Service{depService}},
 			},
 		}
 	}
@@ -2673,9 +2674,9 @@ func Test_okToReconcileServiceSet_errorAndBlocked(t *testing.T) {
 			},
 		})
 
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
-		Spec: kcmv1.MultiClusterServiceSpec{DependsOn: []string{errDepName, blkDepName}},
+		Spec: kcmv2.MultiClusterServiceSpec{DependsOn: []string{errDepName, blkDepName}},
 	}
 	r := &MultiClusterServiceReconciler{Client: builder.Build(), SystemNamespace: sysNS}
 
@@ -2706,19 +2707,19 @@ func Test_okToReconcileServiceSet_nilBlocked(t *testing.T) {
 		sysNS       = "kcm-system"
 	)
 
-	depMCS := &kcmv1.MultiClusterService{
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: map[string]string{"test": "true"}},
-			ServiceSpec:     kcmv1.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
+			ServiceSpec:     kcmv2.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
 		},
 	}
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace, Labels: map[string]string{"test": "true"},
 	}
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
-		Spec: kcmv1.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
+		Spec: kcmv2.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
 	}
 
 	r := &MultiClusterServiceReconciler{
@@ -2753,14 +2754,14 @@ func Test_okToReconcileServiceSet_resolvesInServiceSetNamespace(t *testing.T) {
 	)
 
 	depService := kcmv1.Service{Template: templateName, Name: "metallb", Namespace: "metallb-system"}
-	depMCS := &kcmv1.MultiClusterService{
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: map[string]string{"test": "true"}},
-			ServiceSpec:     kcmv1.ServiceSpec{Services: []kcmv1.Service{depService}},
+			ServiceSpec:     kcmv2.ServiceSpec{Services: []kcmv1.Service{depService}},
 		},
 	}
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: cdName, Namespace: cdNamespace, Labels: map[string]string{"test": "true"},
 	}
 
@@ -2793,9 +2794,9 @@ func Test_okToReconcileServiceSet_resolvesInServiceSetNamespace(t *testing.T) {
 		}}},
 	}
 
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
-		Spec: kcmv1.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
+		Spec: kcmv2.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
 	}
 	r := &MultiClusterServiceReconciler{
 		Client: fake.NewClientBuilder().WithScheme(testscheme.Scheme).
@@ -2830,16 +2831,16 @@ func Test_okToReconcileServiceSet_resolvesOncePerNamespace(t *testing.T) {
 	)
 
 	matchingLabels := map[string]string{"test": "true"}
-	cds := []*kcmv1.ClusterDeployment{
+	cds := []*kcmv2.ClusterDeployment{
 		{Name: "cd1", Namespace: nsA, Labels: matchingLabels},
 		{Name: "cd2", Namespace: nsA, Labels: matchingLabels},
 		{Name: "cd3", Namespace: nsB, Labels: matchingLabels},
 	}
-	depMCS := &kcmv1.MultiClusterService{
+	depMCS := &kcmv2.MultiClusterService{
 		Name: depMCSName,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: matchingLabels},
-			ServiceSpec:     kcmv1.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
+			ServiceSpec:     kcmv2.ServiceSpec{Services: []kcmv1.Service{{Template: "tmpl", Name: "svc", Namespace: "ns"}}},
 		},
 	}
 	objs := []client.Object{depMCS}
@@ -2867,9 +2868,9 @@ func Test_okToReconcileServiceSet_resolvesOncePerNamespace(t *testing.T) {
 		SystemNamespace: sysNS,
 	}
 
-	mcs := &kcmv1.MultiClusterService{
+	mcs := &kcmv2.MultiClusterService{
 		Name: mcsName,
-		Spec: kcmv1.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
+		Spec: kcmv2.MultiClusterServiceSpec{DependsOn: []string{depMCSName}},
 	}
 	deps := r.resolveDependencies(t.Context(), mcs)
 	for _, cd := range cds {

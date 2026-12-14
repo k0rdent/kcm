@@ -60,6 +60,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/controller/rbac"
 	"github.com/K0rdent/kcm/internal/helm"
 	"github.com/K0rdent/kcm/internal/metrics"
@@ -88,8 +89,8 @@ var (
 
 type helmActor interface {
 	DownloadChartFromArtifact(ctx context.Context, artifact *fluxmeta.Artifact) (*chart.Chart, error)
-	InitializeConfiguration(clusterDeployment *kcmv1.ClusterDeployment, log action.DebugLog) (*action.Configuration, error)
-	EnsureReleaseWithValues(ctx context.Context, actionConfig *action.Configuration, hcChart *chart.Chart, clusterDeployment *kcmv1.ClusterDeployment) error
+	InitializeConfiguration(clusterDeployment *kcmv2.ClusterDeployment, log action.DebugLog) (*action.Configuration, error)
+	EnsureReleaseWithValues(ctx context.Context, actionConfig *action.Configuration, hcChart *chart.Chart, clusterDeployment *kcmv2.ClusterDeployment) error
 }
 
 type clusterDeletionState struct {
@@ -129,7 +130,7 @@ type ClusterDeploymentReconciler struct {
 
 type (
 	clusterScope struct {
-		cd            *kcmv1.ClusterDeployment
+		cd            *kcmv2.ClusterDeployment
 		cred          *kcmv1.Credential
 		region        *kcmv1.Region
 		kine          *kineConfig
@@ -162,7 +163,7 @@ func (r *ClusterDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Reconciling ClusterDeployment")
 
-	clusterDeployment := &kcmv1.ClusterDeployment{}
+	clusterDeployment := &kcmv2.ClusterDeployment{}
 	if err := r.MgmtClient.Get(ctx, req.NamespacedName, clusterDeployment); err != nil {
 		if apierrors.IsNotFound(err) {
 			l.Info("ClusterDeployment not found, ignoring since object must be deleted")
@@ -202,7 +203,7 @@ func (r *ClusterDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	return r.reconcileUpdate(ctx, scope)
 }
 
-func (r *ClusterDeploymentReconciler) getClusterScope(ctx context.Context, cd *kcmv1.ClusterDeployment) (*clusterScope, error) {
+func (r *ClusterDeploymentReconciler) getClusterScope(ctx context.Context, cd *kcmv2.ClusterDeployment) (*clusterScope, error) {
 	l := ctrl.LoggerFrom(ctx)
 
 	cred := &kcmv1.Credential{}
@@ -560,7 +561,7 @@ func (r *ClusterDeploymentReconciler) validateAndPrepareCluster(
 	return nil
 }
 
-func (r *ClusterDeploymentReconciler) handleDryRun(ctx context.Context, cd *kcmv1.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) (ctrl.Result, error) {
+func (r *ClusterDeploymentReconciler) handleDryRun(ctx context.Context, cd *kcmv2.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) (ctrl.Result, error) {
 	if err := r.detectHelmChartNameChange(ctx, cd, clusterTpl); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "Detecting Helm chart name change")
 		return ctrl.Result{}, fmt.Errorf("detecting Helm chart name change: %w", err)
@@ -692,7 +693,7 @@ func helmReleaseReadyCondition(hr *helmcontrollerv2.HelmRelease, cdGeneration in
 
 // detectHelmChartNameChange checks if the Helm chart name in the new ClusterTemplate differs from
 // the chart name in the currently deployed HelmRelease
-func (r *ClusterDeploymentReconciler) detectHelmChartNameChange(ctx context.Context, cd *kcmv1.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
+func (r *ClusterDeploymentReconciler) detectHelmChartNameChange(ctx context.Context, cd *kcmv2.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
 	if clusterTpl.Status.ChartRef == nil {
 		return nil
 	}
@@ -735,7 +736,7 @@ func (r *ClusterDeploymentReconciler) detectHelmChartNameChange(ctx context.Cont
 	return nil
 }
 
-func (r *ClusterDeploymentReconciler) setInvalidTemplateCondition(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv1.ClusterDeployment) (ctrl.Result, error) {
+func (r *ClusterDeploymentReconciler) setInvalidTemplateCondition(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv2.ClusterDeployment) (ctrl.Result, error) {
 	l := ctrl.LoggerFrom(ctx)
 
 	errMsg := fmt.Sprintf("ClusterTemplate %s is not marked as valid", client.ObjectKeyFromObject(clusterTpl))
@@ -756,7 +757,7 @@ func (r *ClusterDeploymentReconciler) setInvalidTemplateCondition(ctx context.Co
 	return ctrl.Result{}, err
 }
 
-func (r *ClusterDeploymentReconciler) validateDeployOnce(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv1.ClusterDeployment) error {
+func (r *ClusterDeploymentReconciler) validateDeployOnce(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv2.ClusterDeployment) error {
 	l := ctrl.LoggerFrom(ctx).WithName("validator")
 
 	l.Info("Validating ClusterTemplate required providers")
@@ -846,7 +847,7 @@ func (r *ClusterDeploymentReconciler) getHelmReleaseReconcileOpts(
 	hrReconcileOpts := helm.ReconcileHelmReleaseOpts{
 		Values: cd.Spec.Config,
 		OwnerReference: &metav1.OwnerReference{
-			APIVersion: kcmv1.GroupVersion.String(),
+			APIVersion: kcmv2.GroupVersion.String(),
 			Kind:       kcmv1.ClusterDeploymentKind,
 			Name:       cd.Name,
 			UID:        cd.UID,
@@ -1009,7 +1010,7 @@ func (r *ClusterDeploymentReconciler) ensureClusterDataSourceRegionalSecrets(ctx
 // getPartialCapiCluster retrieves a CAPI Cluster as the partial metadata object.
 // The method returns nil if the Cluster object is not found (nil, nil),
 // or an error if the retrieval operation fails for any other reason.
-func (*ClusterDeploymentReconciler) getPartialCapiCluster(ctx context.Context, cl client.Client, cd *kcmv1.ClusterDeployment) (client.Object, error) {
+func (*ClusterDeploymentReconciler) getPartialCapiCluster(ctx context.Context, cl client.Client, cd *kcmv2.ClusterDeployment) (client.Object, error) {
 	cluster := new(metav1.PartialObjectMetadata)
 	cluster.SetGroupVersionKind(clusterapiv1.GroupVersion.WithKind(clusterapiv1.ClusterKind))
 
@@ -1027,7 +1028,7 @@ func (*ClusterDeploymentReconciler) getPartialCapiCluster(ctx context.Context, c
 
 // capiControlPlaneInitialized reports whether cd's CAPI Cluster control plane is initialized.
 // A missing Cluster (e.g. adopted) reports true.
-func (*ClusterDeploymentReconciler) capiControlPlaneInitialized(ctx context.Context, cl client.Client, cd *kcmv1.ClusterDeployment) (bool, error) {
+func (*ClusterDeploymentReconciler) capiControlPlaneInitialized(ctx context.Context, cl client.Client, cd *kcmv2.ClusterDeployment) (bool, error) {
 	cluster := new(clusterapiv1.Cluster)
 	if err := cl.Get(ctx, client.ObjectKeyFromObject(cd), cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -1187,7 +1188,7 @@ func (r *ClusterDeploymentReconciler) ensureAuditPolicyConfigMap(ctx context.Con
 const rbacResyncInterval = 5 * time.Minute
 
 // rbacResyncIn returns cd's resync interval with a stable ±10% jitter.
-func rbacResyncIn(cd *kcmv1.ClusterDeployment) time.Duration {
+func rbacResyncIn(cd *kcmv2.ClusterDeployment) time.Duration {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(cd.UID))
 	frac := float64(h.Sum64()%1000) / 1000
@@ -1195,14 +1196,14 @@ func rbacResyncIn(cd *kcmv1.ClusterDeployment) time.Duration {
 }
 
 // rbacSyncHash hashes the policy revision and cd's resync request.
-func rbacSyncHash(cd *kcmv1.ClusterDeployment, policy *kcmv1.RBACPolicy) string {
+func rbacSyncHash(cd *kcmv2.ClusterDeployment, policy *kcmv1.RBACPolicy) string {
 	h := fnv.New64a()
 	_, _ = fmt.Fprintf(h, "%s\x00%d\x00%s", policy.UID, policy.Generation, cd.Annotations[kcmv1.RBACPolicyResyncAnnotation])
 	return strconv.FormatUint(h.Sum64(), 16)
 }
 
 // rbacSyncFresh returns the time until the next resync and whether hash was synced successfully.
-func rbacSyncFresh(cd *kcmv1.ClusterDeployment, hash string) (time.Duration, bool) {
+func rbacSyncFresh(cd *kcmv2.ClusterDeployment, hash string) (time.Duration, bool) {
 	st := cd.Status.RBACPolicy
 	if st.SyncHash != hash || st.LastAppliedTime == nil ||
 		!apimeta.IsStatusConditionTrue(cd.Status.Conditions, kcmv1.RBACPolicyReadyCondition) {
@@ -1337,11 +1338,11 @@ func (r *ClusterDeploymentReconciler) ensureRBACPolicy(ctx context.Context, scop
 
 // onlyRBACSyncTimesChanged reports whether an update only changed the RBAC sync timestamps.
 func onlyRBACSyncTimesChanged(oldObj, newObj client.Object) bool {
-	oldCD, ok := oldObj.(*kcmv1.ClusterDeployment)
+	oldCD, ok := oldObj.(*kcmv2.ClusterDeployment)
 	if !ok {
 		return false
 	}
-	newCD, ok := newObj.(*kcmv1.ClusterDeployment)
+	newCD, ok := newObj.(*kcmv2.ClusterDeployment)
 	if !ok {
 		return false
 	}
@@ -1351,7 +1352,7 @@ func onlyRBACSyncTimesChanged(oldObj, newObj client.Object) bool {
 		return false
 	}
 
-	strip := func(cd *kcmv1.ClusterDeployment) *kcmv1.ClusterDeployment {
+	strip := func(cd *kcmv2.ClusterDeployment) *kcmv2.ClusterDeployment {
 		cd = cd.DeepCopy()
 		cd.ResourceVersion = ""
 		cd.ManagedFields = nil
@@ -1363,7 +1364,7 @@ func onlyRBACSyncTimesChanged(oldObj, newObj client.Object) bool {
 }
 
 // setRBACPolicyReady marks policy as applied to cd's child cluster.
-func setRBACPolicyReady(cd *kcmv1.ClusterDeployment, policy *kcmv1.RBACPolicy) {
+func setRBACPolicyReady(cd *kcmv2.ClusterDeployment, policy *kcmv1.RBACPolicy) {
 	apimeta.SetStatusCondition(cd.GetConditions(), metav1.Condition{
 		Type:               kcmv1.RBACPolicyReadyCondition,
 		Status:             metav1.ConditionTrue,
@@ -1374,14 +1375,14 @@ func setRBACPolicyReady(cd *kcmv1.ClusterDeployment, policy *kcmv1.RBACPolicy) {
 }
 
 // rbacStatus returns a pointer to cd's RBACPolicy status.
-func rbacStatus(cd *kcmv1.ClusterDeployment) *kcmv1.RBACPolicyStatus {
+func rbacStatus(cd *kcmv2.ClusterDeployment) *kcmv1.RBACPolicyStatus {
 	return &cd.Status.RBACPolicy
 }
 
 // reportRBACFailure records a failed sync (hash set) or revoke (hash empty) in status. A retry
 // failing the same way within rbacResyncInterval changes nothing, since a status write would
 // requeue cd and bypass the error backoff.
-func (r *ClusterDeploymentReconciler) reportRBACFailure(cd *kcmv1.ClusterDeployment, hash, reason, eventReason string, err error) {
+func (r *ClusterDeploymentReconciler) reportRBACFailure(cd *kcmv2.ClusterDeployment, hash, reason, eventReason string, err error) {
 	st := rbacStatus(cd)
 	cond := apimeta.FindStatusCondition(cd.Status.Conditions, kcmv1.RBACPolicyReadyCondition)
 	// Transport error messages differ per attempt, so those are compared by reason alone.
@@ -1401,13 +1402,13 @@ func (r *ClusterDeploymentReconciler) reportRBACFailure(cd *kcmv1.ClusterDeploym
 }
 
 // rbacGranted reports whether RBAC objects may be live in cd's child cluster, by either marker.
-func rbacGranted(cd *kcmv1.ClusterDeployment) bool {
+func rbacGranted(cd *kcmv2.ClusterDeployment) bool {
 	return cd.Status.RBACPolicy.Grant == kcmv1.RBACPolicyGrantedState ||
 		cd.Status.RBACPolicyGrant == kcmv1.RBACPolicyGrantedState //nolint:staticcheck // legacy marker, kept for upgrades and downgrades
 }
 
 // clearRBACStatus resets cd's RBACPolicy status, both grant markers included.
-func clearRBACStatus(cd *kcmv1.ClusterDeployment) {
+func clearRBACStatus(cd *kcmv2.ClusterDeployment) {
 	cd.Status.RBACPolicy = kcmv1.RBACPolicyStatus{}
 	cd.Status.RBACPolicyGrant = "" //nolint:staticcheck // legacy marker, cleared together with its successor
 }
@@ -1422,7 +1423,7 @@ func rbacFailureReason(err error) string {
 
 // markRBACGranted persists both grant markers before anything is written to the child cluster.
 // The deprecated one keeps the grant visible to a downgraded controller.
-func (r *ClusterDeploymentReconciler) markRBACGranted(ctx context.Context, cd *kcmv1.ClusterDeployment) error {
+func (r *ClusterDeploymentReconciler) markRBACGranted(ctx context.Context, cd *kcmv2.ClusterDeployment) error {
 	if rbacStatus(cd).Grant == kcmv1.RBACPolicyGrantedState && cd.Status.RBACPolicyGrant == kcmv1.RBACPolicyGrantedState { //nolint:staticcheck // legacy marker, kept for downgrades
 		return nil
 	}
@@ -1528,7 +1529,7 @@ const childKubeconfigSecretKey = "value"
 // kubeconfig Secret, found via rgnClient), or a nil client with no error when that Secret does
 // not exist yet. That Secret's object key is returned alongside, so callers can name it in logs
 // without recomputing it.
-func (r *ClusterDeploymentReconciler) childClientFor(ctx context.Context, rgnClient client.Client, cd *kcmv1.ClusterDeployment) (client.Client, client.ObjectKey, error) {
+func (r *ClusterDeploymentReconciler) childClientFor(ctx context.Context, rgnClient client.Client, cd *kcmv2.ClusterDeployment) (client.Client, client.ObjectKey, error) {
 	kubeconfigSecretRef := kubeutil.GetKubeconfigSecretKey(client.ObjectKeyFromObject(cd))
 	cl, err := kubeutil.GetChildClient(ctx, rgnClient, kubeconfigSecretRef, childKubeconfigSecretKey, rgnClient.Scheme(), r.childClientFactory)
 	if client.IgnoreNotFound(err) != nil {
@@ -1690,7 +1691,7 @@ func (*ClusterDeploymentReconciler) fillDataSourceValues(scope *clusterScope, va
 	values["dataSource"] = val
 }
 
-func (r *ClusterDeploymentReconciler) validateConfig(ctx context.Context, cd *kcmv1.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
+func (r *ClusterDeploymentReconciler) validateConfig(ctx context.Context, cd *kcmv2.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
 	helmChartArtifact, err := r.getSourceArtifact(ctx, clusterTpl.Status.ChartRef)
 	if err != nil {
 		err = fmt.Errorf("failed to get HelmChart Artifact: %w", err)
@@ -1730,7 +1731,7 @@ func (r *ClusterDeploymentReconciler) validateConfig(ctx context.Context, cd *kc
 	return nil
 }
 
-func (*ClusterDeploymentReconciler) initClusterConditions(cd *kcmv1.ClusterDeployment) (changed bool) {
+func (*ClusterDeploymentReconciler) initClusterConditions(cd *kcmv2.ClusterDeployment) (changed bool) {
 	// NOTE: do not put here the PredeclaredSecretsExistCondition since it won't be set if no secrets have been set
 	for _, typ := range [5]string{
 		kcmv1.CredentialReadyCondition,
@@ -1854,7 +1855,7 @@ func capiClusterEvent(previous, current *metav1.Condition, deleting bool) (reaso
 	}
 }
 
-func (*ClusterDeploymentReconciler) setCondition(cd *kcmv1.ClusterDeployment, typ, reason string, status metav1.ConditionStatus, err error) (changed bool) {
+func (*ClusterDeploymentReconciler) setCondition(cd *kcmv2.ClusterDeployment, typ, reason string, status metav1.ConditionStatus, err error) (changed bool) {
 	var msg string
 	if err != nil {
 		msg = err.Error()
@@ -1869,7 +1870,7 @@ func (*ClusterDeploymentReconciler) setCondition(cd *kcmv1.ClusterDeployment, ty
 }
 
 // updateServices reconciles services provided in ClusterDeployment.Spec.ServiceSpec.
-func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv1.ClusterDeployment) error {
+func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, clusterTpl *kcmv1.ClusterTemplate, cd *kcmv2.ClusterDeployment) error {
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Reconciling Services")
 
@@ -1961,7 +1962,7 @@ func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, cluste
 
 // setServicesCondition updates ClusterDeployment's condition which shows number of successfully
 // deployed services out of total number of desired services.
-func (*ClusterDeploymentReconciler) setServicesCondition(cd *kcmv1.ClusterDeployment, serviceSets []kcmv1.ServiceSet) {
+func (*ClusterDeploymentReconciler) setServicesCondition(cd *kcmv2.ClusterDeployment, serviceSets []kcmv1.ServiceSet) {
 	var totalServices, readyServices int
 
 	c := metav1.Condition{
@@ -2034,7 +2035,7 @@ func (*ClusterDeploymentReconciler) setServicesCondition(cd *kcmv1.ClusterDeploy
 }
 
 // updateStatus updates the status for the ClusterDeployment object.
-func (r *ClusterDeploymentReconciler) updateStatus(ctx context.Context, oldObj, newObj *kcmv1.ClusterDeployment, template *kcmv1.ClusterTemplate) error {
+func (r *ClusterDeploymentReconciler) updateStatus(ctx context.Context, oldObj, newObj *kcmv2.ClusterDeployment, template *kcmv1.ClusterTemplate) error {
 	newObj.Status.ObservedGeneration = newObj.Generation
 	newObj.Status.Conditions = conditionsutil.UpdateReadyCondition(newObj.Status.Conditions, newObj.Generation, handleClusterDeploymentFailedConditions)
 
@@ -2300,7 +2301,7 @@ func (r *ClusterDeploymentReconciler) deleteClusterDataSource(ctx context.Contex
 	return false, nil
 }
 
-func (r *ClusterDeploymentReconciler) deleteServiceSets(ctx context.Context, cd *kcmv1.ClusterDeployment) (requeue bool, err error) {
+func (r *ClusterDeploymentReconciler) deleteServiceSets(ctx context.Context, cd *kcmv2.ClusterDeployment) (requeue bool, err error) {
 	serviceSets := &kcmv1.ServiceSetList{}
 	if err := r.MgmtClient.List(ctx, serviceSets, client.InNamespace(cd.Namespace), client.MatchingFields{kcmv1.OwnerRefIndexKey: cd.Name}); err != nil {
 		return false, err
@@ -2466,7 +2467,7 @@ func (*ClusterDeploymentReconciler) clusterCAPIMachinesExist(ctx context.Context
 	return len(itemsList.Items) != 0, nil
 }
 
-func (r *ClusterDeploymentReconciler) setAvailableUpgrades(ctx context.Context, clusterDeployment *kcmv1.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
+func (r *ClusterDeploymentReconciler) setAvailableUpgrades(ctx context.Context, clusterDeployment *kcmv2.ClusterDeployment, clusterTpl *kcmv1.ClusterTemplate) error {
 	if clusterTpl == nil {
 		return nil
 	}
@@ -2519,7 +2520,7 @@ func (*ClusterDeploymentReconciler) templatesValidUpdateSource(cl client.Client,
 	}
 
 	return source.TypedKind(cache, obj, kubeutil.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
-		clds := new(kcmv1.ClusterDeploymentList)
+		clds := new(kcmv2.ClusterDeploymentList)
 		if err := cl.List(ctx, clds, client.InNamespace(o.GetNamespace()), client.MatchingFields{indexKey: o.GetName()}); err != nil {
 			return nil, fmt.Errorf("failed to list ClusterDeployments by %s: %w", indexKey, err)
 		}
@@ -2560,7 +2561,7 @@ func (*ClusterDeploymentReconciler) templatesValidUpdateSource(cl client.Client,
 	})
 }
 
-func (r *ClusterDeploymentReconciler) processClusterIPAM(ctx context.Context, cd *kcmv1.ClusterDeployment) error {
+func (r *ClusterDeploymentReconciler) processClusterIPAM(ctx context.Context, cd *kcmv2.ClusterDeployment) error {
 	// a compliment check of input values
 	if cd.Spec.IPAMClaim.ClusterIPAMClaimRef == "" && cd.Spec.IPAMClaim.ClusterIPAMClaimSpec == nil {
 		return nil
@@ -2637,7 +2638,7 @@ func (r *ClusterDeploymentReconciler) processClusterIPAM(ctx context.Context, cd
 	return nil
 }
 
-func (r *ClusterDeploymentReconciler) handleCertificateSecrets(ctx context.Context, rgnClient client.Client, cd *kcmv1.ClusterDeployment) error {
+func (r *ClusterDeploymentReconciler) handleCertificateSecrets(ctx context.Context, rgnClient client.Client, cd *kcmv2.ClusterDeployment) error {
 	secretsToHandle := []string{r.K0sURLCertSecretName, r.RegistryCertSecretName, r.CldRegistryCredSecretName}
 
 	l := ctrl.LoggerFrom(ctx).WithName("handle-secrets")
@@ -2720,7 +2721,7 @@ func configNeedsUpdate(config *apiextv1.JSON, providerData []kcmv1.ClusterIPAMPr
 // createOrUpdateServiceSet creates or updates the ServiceSet for the given ClusterDeployment.
 func (r *ClusterDeploymentReconciler) createOrUpdateServiceSet(
 	ctx context.Context,
-	cd *kcmv1.ClusterDeployment,
+	cd *kcmv2.ClusterDeployment,
 ) error {
 	serviceSetObjectKey := client.ObjectKeyFromObject(cd)
 	opRequisites := serviceset.OperationRequisites{
@@ -2750,7 +2751,7 @@ func (r *ClusterDeploymentReconciler) createOrUpdateServiceSet(
 // validateServiceSetK8sCompatibility checks the services the ServiceSet is about to carry
 // rather than the ones the user asked for: an upgrade chain substitutes its own intermediate
 // templates, and their constraints were never looked at (#3153).
-func (r *ClusterDeploymentReconciler) validateServiceSetK8sCompatibility(ctx context.Context, cd *kcmv1.ClusterDeployment, serviceSet *kcmv1.ServiceSet) error {
+func (r *ClusterDeploymentReconciler) validateServiceSetK8sCompatibility(ctx context.Context, cd *kcmv2.ClusterDeployment, serviceSet *kcmv1.ServiceSet) error {
 	// A disabled service stays in the ServiceSet at its current version, so it would
 	// otherwise be checked here while the requested-template check skips it.
 	disabled := make(map[client.ObjectKey]struct{})
@@ -2786,12 +2787,12 @@ func (r *ClusterDeploymentReconciler) validateServiceSetK8sCompatibility(ctx con
 }
 
 // TODO: FIXME: pass meaningful non-empty action
-func (*ClusterDeploymentReconciler) eventf(cd *kcmv1.ClusterDeployment, reason, message string, args ...any) {
+func (*ClusterDeploymentReconciler) eventf(cd *kcmv2.ClusterDeployment, reason, message string, args ...any) {
 	record.Eventf(cd, nil, reason, "Reconcile", message, args...)
 }
 
 // TODO: FIXME: pass meaningful non-empty action
-func (*ClusterDeploymentReconciler) warnf(cd *kcmv1.ClusterDeployment, reason, message string, args ...any) {
+func (*ClusterDeploymentReconciler) warnf(cd *kcmv2.ClusterDeployment, reason, message string, args ...any) {
 	record.Warnf(cd, nil, reason, "Reconcile", message, args...)
 }
 
@@ -2819,7 +2820,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	mapObjectsToClusterDeployments := func(indexKey string) func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
 		return func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
-			clusterDeployments := new(kcmv1.ClusterDeploymentList)
+			clusterDeployments := new(kcmv2.ClusterDeploymentList)
 			if err := r.MgmtClient.List(ctx, clusterDeployments,
 				client.InNamespace(o.GetNamespace()),
 				client.MatchingFields{indexKey: o.GetName()}); err != nil {
@@ -2840,7 +2841,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WithOptions(controller.TypedOptions[ctrl.Request]{
 			RateLimiter: ratelimitutil.DefaultFastSlow(),
 		}).
-		For(&kcmv1.ClusterDeployment{}, builder.WithPredicates(predicate.Funcs{
+		For(&kcmv2.ClusterDeployment{}, builder.WithPredicates(predicate.Funcs{
 			// The periodic RBAC resync's own status write would otherwise come back as a full
 			// reconcile that has nothing to do; its RequeueAfter already schedules the next one.
 			UpdateFunc: func(e event.UpdateEvent) bool { return !onlyRBACSyncTimesChanged(e.ObjectOld, e.ObjectNew) },
@@ -2865,7 +2866,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&helmcontrollerv2.HelmRelease{},
 			kubeutil.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
 				clusterDeploymentRef := client.ObjectKeyFromObject(o)
-				if err := r.MgmtClient.Get(ctx, clusterDeploymentRef, &kcmv1.ClusterDeployment{}); err != nil {
+				if err := r.MgmtClient.Get(ctx, clusterDeploymentRef, &kcmv2.ClusterDeployment{}); err != nil {
 					if apierrors.IsNotFound(err) {
 						return nil, nil
 					}
@@ -2885,7 +2886,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 				var req []ctrl.Request
 				for _, template := range getTemplateNamesManagedByChain(chain) {
-					clusterDeployments := &kcmv1.ClusterDeploymentList{}
+					clusterDeployments := &kcmv2.ClusterDeploymentList{}
 					if err := r.MgmtClient.List(ctx, clusterDeployments,
 						client.InNamespace(chain.Namespace),
 						client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: template}); err != nil {
@@ -2939,7 +2940,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 				reqs := []ctrl.Request{}
 				for _, cred := range creds.Items {
-					clds := new(kcmv1.ClusterDeploymentList)
+					clds := new(kcmv2.ClusterDeploymentList)
 					if err := r.MgmtClient.List(ctx, clds,
 						client.MatchingFields{kcmv1.ClusterDeploymentCredentialIndexKey: cred.Name},
 						client.InNamespace(cred.Namespace)); err != nil {
@@ -2990,7 +2991,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return fmt.Errorf("failed to add ClusterDeployment CAPI Cluster poller: %w", err)
 		}
 
-		managedController.WatchesRawSource(source.TypedChannel(capiPoller.GetEventChannel(), &handler.TypedEnqueueRequestForObject[*kcmv1.ClusterDeployment]{}))
+		managedController.WatchesRawSource(source.TypedChannel(capiPoller.GetEventChannel(), &handler.TypedEnqueueRequestForObject[*kcmv2.ClusterDeployment]{}))
 	}
 
 	if err := r.addK0sWorkerUpToDateNudger(mgr); err != nil { // TODO(KLUDGE): DELETE once kubernetes-sigs/cluster-api#14086 is fixed

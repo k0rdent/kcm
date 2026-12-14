@@ -16,16 +16,17 @@ package multiclusterservice
 
 import (
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 const (
 	DefaultName = "multiclusterservice"
 )
 
-type Opt func(multiClusterService *kcmv1.MultiClusterService)
+type Opt func(multiClusterService *kcmv2.MultiClusterService)
 
-func NewMultiClusterService(opts ...Opt) *kcmv1.MultiClusterService {
-	p := &kcmv1.MultiClusterService{
+func NewMultiClusterService(opts ...Opt) *kcmv2.MultiClusterService {
+	p := &kcmv2.MultiClusterService{
 		Name: DefaultName,
 	}
 
@@ -36,21 +37,21 @@ func NewMultiClusterService(opts ...Opt) *kcmv1.MultiClusterService {
 }
 
 func WithName(name string) Opt {
-	return func(p *kcmv1.MultiClusterService) {
+	return func(p *kcmv2.MultiClusterService) {
 		p.Name = name
 	}
 }
 
 func WithServiceTemplate(templateName string) Opt {
-	return func(p *kcmv1.MultiClusterService) {
+	return func(p *kcmv2.MultiClusterService) {
 		p.Spec.ServiceSpec.Services = append(p.Spec.ServiceSpec.Services, kcmv1.Service{
 			Template: templateName,
 		})
 	}
 }
 
-func WithServiceSpec(serviceSpec kcmv1.ServiceSpec) Opt {
-	return func(p *kcmv1.MultiClusterService) {
+func WithServiceSpec(serviceSpec kcmv2.ServiceSpec) Opt {
+	return func(p *kcmv2.MultiClusterService) {
 		p.Spec.ServiceSpec = serviceSpec
 	}
 }

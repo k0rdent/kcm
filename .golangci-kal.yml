@@ -89,24 +89,25 @@ linters:
             ssatags:
               listTypeSetUsage: Warn # flag set semantics on object lists without rewriting the API
   exclusions:
+    # v1beta2 keeps the v1beta1 wire contract of the fields it shares, so the same rules apply to both.
     rules:
       # Adding required fields to these persisted list elements would reject existing objects
       # Fix in a new API version by requiring a stable identity field in each element type
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'arrayofstruct: (AccessManagementSpec\.AccessRules|AccessManagementStatus\.Current|ClusterIPAMStatus\.ProviderData|ManagementBackupStatus\.RegionsLastBackups|MultiClusterServiceStatus\.MatchingClusters|ServiceUpgradePaths\.AvailableUpgrades|ProviderInterfaceSpec\.ClusterIdentities) is an array of structs'
       # Existing v1beta1 fields predate maximum-bound enforcement
       # New fields remain subject to maxlength
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'maxlength: field (AccessManagementSpec\.AccessRules|AccessManagementStatus\.Current|AccessManagementStatus\.Error|AddressSpaceSpec\.CIDR|AddressSpaceSpec\.Gateway|AddressSpaceSpec\.IPAddresses|AuthenticationConfiguration\.JWT|AvailableUpgrade\.Name|AvailableUpgrade\.Version|ClusterDataSourceSpec\.DataSource|ClusterDataSourceSpec\.Schema|ClusterDataSourceStatus\.CASecret|ClusterDataSourceStatus\.Error|ClusterDataSourceStatus\.KineDataSourceSecret|ClusterDeploymentRef\.Name|ClusterDeploymentRef\.Namespace|ClusterDeploymentSpec\.AuditPolicy|ClusterDeploymentSpec\.ClusterAuth|ClusterDeploymentSpec\.Credential|ClusterDeploymentSpec\.DataSource|ClusterDeploymentStatus\.AvailableUpgrades|ClusterDeploymentStatus\.Conditions|ClusterDeploymentStatus\.KubernetesVersion|ClusterDeploymentStatus\.Region|ClusterDeploymentStatus\.Services|ClusterDeploymentStatus\.ServicesUpgradePaths|ClusterIdentity\.References|ClusterIdentityReference\.NameFieldPath|ClusterIdentityReference\.NamespaceFieldPath|ClusterIPAMClaimSpec\.Cluster|ClusterIPAMClaimSpec\.ClusterIPAMRef|ClusterIPAMClaimStatus\.Conditions|ClusterIPAMClaimType\.ClusterIPAMClaimRef|ClusterIPAMProviderData\.Name|ClusterIPAMSpec\.ClusterIPAMClaimRef|ClusterIPAMStatus\.ProviderData|ClusterTemplateSpec\.KubernetesVersion|ClusterTemplateSpec\.Providers|ClusterTemplateStatus\.KubernetesVersion|ClusterTemplateStatus\.Providers|Component\.Template|ComponentsCommonSpec\.Providers|ComponentsCommonStatus\.AvailableProviders|ComponentStatus\.Error|ComponentStatus\.ExposedProviders|ComponentStatus\.Template|CoreProviderTemplate\.Template|CredentialSpec\.Description|CredentialSpec\.Region|CredentialStatus\.Conditions|DataSourceSpec\.Endpoints|GroupVersionKind\.Group|GroupVersionKind\.Kind|GroupVersionKind\.Version|KCMComponentInfo\.ChartName|KCMComponentInfo\.DefaultTemplate|KCMComponentInfo\.ReleaseName|LocalSourceRef\.Name|LocalSourceRef\.Namespace|ManagementBackupSingleStatus\.Error|ManagementBackupSingleStatus\.LastBackupName|ManagementBackupSingleStatus\.Region|ManagementBackupSpec\.Schedule|ManagementBackupSpec\.StorageLocation|ManagementBackupStatus\.RegionsLastBackups|ManagementStatus\.BackupName|ManagementStatus\.Conditions|ManagementStatus\.Release|MatchingCluster\.Message|MatchingCluster\.Reason|MultiClusterServiceSpec\.DependsOn|MultiClusterServiceStatus\.Conditions|MultiClusterServiceStatus\.MatchingClusters|MultiClusterServiceStatus\.Services|MultiClusterServiceStatus\.ServicesUpgradePaths|NamedProviderTemplate\.Name|Policy\.OmitStages|Policy\.Rules|Provider\.Name|ProviderInterfaceSpec\.ClusterIdentities|ProviderInterfaceSpec\.ClusterIdentityKinds|ProviderInterfaceSpec\.Description|ProviderTemplateSpec\.Providers|ProviderTemplateStatus\.Providers|ProvisionerCRD\.Group|ProvisionerCRD\.Resources|ProvisionerCRD\.Version|RegionStatus\.Conditions|ReleaseSpec\.Providers|ReleaseSpec\.Version|ReleaseStatus\.Conditions|ResourceReference\.APIVersion|ResourceReference\.Kind|ResourceReference\.Name|ResourceReference\.Namespace|ResourceReference\.ReadinessRule|SecretKeyReference\.Key|Service\.DependsOn|Service\.Namespace|Service\.TemplateChain|Service\.Values|Service\.ValuesFrom|Service\.Version|ServiceDependsOn\.Namespace|ServiceHelmOptions\.Description|ServiceSetSpec\.Cluster|ServiceSetSpec\.MultiClusterService|ServiceSetSpec\.Services|ServiceSetStatus\.Conditions|ServiceSetStatus\.Services|ServiceSpec\.DriftExclusions|ServiceSpec\.DriftIgnore|ServiceSpec\.PolicyRefs|ServiceSpec\.Services|ServiceSpec\.TemplateResourceRefs|ServiceState\.Conditions|ServiceState\.FailureMessage|ServiceState\.LastDeployedHash|ServiceState\.Name|ServiceState\.Namespace|ServiceState\.Template|ServiceState\.Version|ServiceStatus\.ClusterName|ServiceStatus\.ClusterNamespace|ServiceStatus\.Conditions|ServiceTemplateSpec\.KubernetesConstraint|ServiceTemplateSpec\.Version|ServiceTemplateStatus\.KubernetesConstraint|ServiceUpgradePaths\.AvailableUpgrades|ServiceUpgradePaths\.Name|ServiceUpgradePaths\.Namespace|ServiceUpgradePaths\.Template|ServiceWithValues\.Name|ServiceWithValues\.Namespace|ServiceWithValues\.Template|ServiceWithValues\.Values|ServiceWithValues\.ValuesFrom|ServiceWithValues\.Version|SourceSpec\.Path|SourceStatus\.Conditions|SourceStatus\.Kind|SourceStatus\.Name|SourceStatus\.Namespace|StateManagementProviderConfig\.Name|StateManagementProviderSpec\.Provisioner|StateManagementProviderSpec\.ProvisionerCRDs|StateManagementProviderStatus\.Conditions|SupportedTemplate\.AvailableUpgrades|SupportedTemplate\.Name|TemplateChainSpec\.SupportedTemplates|TemplateChainStatus\.ValidationError|TemplateStatusCommon\.ChartVersion|TemplateStatusCommon\.Description|TemplateStatusCommon\.SchemaConfigMapName|TemplateValidationStatus\.ValidationError|UpgradePath\.UpgradePaths|UpgradePath\.Versions|ValuesFrom\.Name) '
       # KAL does not inherit minimum validation from named types
       # controller-gen rejects equivalent field-level markers on these uses
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'minlength: field (ClusterTemplateSpec\.ProviderContracts|ClusterTemplateSpec\.Providers|ClusterTemplateStatus\.ProviderContracts|ClusterTemplateStatus\.Providers|ComponentsCommonStatus\.AvailableProviders|ComponentStatus\.ExposedProviders|ProviderTemplateSpec\.CAPIContracts|ProviderTemplateSpec\.Providers|ProviderTemplateStatus\.CAPIContracts|ProviderTemplateStatus\.Providers|TemplateStatusCommon\.TemplateValidationStatus) '
       # Root specs of these kinds accept an empty object, so KAL asks for a spec pointer;
       # a pointer spec is not acceptable, and AccessManagement and ManagementBackup are genuinely optional
@@ -124,49 +125,54 @@ linters:
       # (printer columns, external writers) carry +default=false so the API server materializes the false
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'optionalfields: field (AccessManagement\.Spec|AddressSpaceSpec\.Prefix|ClusterDataSourceStatus\.Ready|ClusterDeploymentSpec\.CleanupOnDeletion|ClusterDeploymentSpec\.DryRun|ClusterDeploymentSpec\.ServiceSpec|ClusterIPAMClaimStatus\.Bound|ClusterIPAMClaimType\.ClusterIPAMClaimSpec|ClusterIPAMProviderData\.Ready|ClusterTemplateChain\.Spec|ComponentStatus\.Success|CredentialStatus\.Ready|HelmSpec\.ChartSource|ManagementBackup\.Spec|ManagementBackupSpec\.PerformOnManagementUpgrade|ManagementCleanup\.CAPIProviderCRDs|ManagementCleanup\.K0rdentCRDs|ManagementSpec\.Cleanup|MatchingCluster\.Deployed|MatchingCluster\.Regional|MultiClusterService\.Spec|MultiClusterServiceSpec\.ClusterSelector|MultiClusterServiceSpec\.KeepServicesOnSelectorMismatch|MultiClusterServiceSpec\.ServiceSpec|Policy\.OmitManagedFields|ProviderInterface\.Spec|ProviderState\.Ready|ProviderState\.Suspended|Region\.Spec|RegionSpec\.ClusterDeployment|ReleaseStatus\.Ready|Service\.Disable|Service\.HelmOptions|ServiceSetStatus\.Deployed|ServiceSpec\.ContinueOnError|ServiceSpec\.Reload|ServiceSpec\.StopOnConflict|ServiceTemplateChain\.Spec|ServiceTemplateSpec\.Helm|ServiceTemplateSpec\.HelmOptions|ServiceTemplateSpec\.Kustomize|ServiceTemplateSpec\.Resources|ServiceTemplateStatus\.SourceStatus|ServiceWithValues\.HelmOptions|SourceSpec\.LocalSourceRef|SourceSpec\.RemoteSourceSpec|StateManagementProviderConfig\.SelfManagement|StateManagementProviderSpec\.Suspend|StateManagementProviderStatus\.Ready|TemplateChainStatus\.Valid|TemplateValidationStatus\.Valid) '
       # SchemeBuilder and KCMComponentInfo are Go helpers, not serialized API fields
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'optionalorrequired: (embedded field localSchemeBuilder\.runtime\.SchemeBuilder|field KCMComponentInfo\.(ChartName|DefaultTemplate|ReleaseName)) '
       # Required zero-valid fields preserve the v1beta1 wire contract; pointers would change null semantics
       # ClusterTemplateSpec.Helm is a named-type MinProperties propagation gap in KAL
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'requiredfields: field (GroupVersionKind\.Group|ServiceSetSpec\.Cluster|ServiceState\.Namespace|ServiceWithValues\.Namespace) '
       # Replacing these booleans changes their persisted JSON types
       # Fix in the next API version with string enums that leave room for future states
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'nobools: field (Policy\.OmitManagedFields|ClusterDataSourceStatus\.Ready|ClusterDeploymentSpec\.PropagateCredentials|ClusterDeploymentSpec\.DryRun|ClusterDeploymentSpec\.CleanupOnDeletion|ClusterIPAMProviderData\.Ready|ClusterIPAMClaimStatus\.Bound|CredentialStatus\.Ready|ManagementBackupSpec\.PerformOnManagementUpgrade|ManagementCleanup\.K0rdentCRDs|ManagementCleanup\.CAPIProviderCRDs|ComponentStatus\.Success|Service\.Disable|ServiceHelmOptions\.EnableClientCache|ServiceHelmOptions\.DependencyUpdate|ServiceHelmOptions\.Wait|ServiceHelmOptions\.WaitForJobs|ServiceHelmOptions\.CreateNamespace|ServiceHelmOptions\.SkipCRDs|ServiceHelmOptions\.Atomic|ServiceHelmOptions\.DisableHooks|ServiceHelmOptions\.DisableOpenAPIValidation|ServiceHelmOptions\.SkipSchemaValidation|ServiceHelmOptions\.Replace|ServiceSpec\.Reload|ServiceSpec\.StopOnConflict|ServiceSpec\.ContinueOnError|MultiClusterServiceSpec\.KeepServicesOnSelectorMismatch|MatchingCluster\.Regional|MatchingCluster\.Deployed|ReleaseStatus\.Ready|StateManagementProviderConfig\.SelfManagement|ProviderState\.Ready|ProviderState\.Suspended|ServiceSetStatus\.Deployed|StateManagementProviderSpec\.Suspend|StateManagementProviderStatus\.Ready|TemplateChainStatus\.Valid|TemplateValidationStatus\.Valid)( pointer)? should not use a bool'
       # These serialized names are part of the v1beta1 wire contract
       # Fix in the next API version or rename non-API helper fields independently
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'jsontags: (embedded )?field (ClusterIPAMClaimType\.ClusterIPAMClaimSpec|ClusterIPAMClaimType\.ClusterIPAMClaimRef|ClusterDeploymentStatus\.KubernetesVersion|ClusterIPAMProviderData\.Data|ClusterTemplateSpec\.KubernetesVersion|ClusterTemplateStatus\.KubernetesVersion|localSchemeBuilder\.runtime\.SchemeBuilder|ManagementBackupStatus\.RegionsLastBackups|KCMComponentInfo\.ChartName|KCMComponentInfo\.DefaultTemplate|KCMComponentInfo\.ReleaseName|ServiceTemplateSpec\.KubernetesConstraint|ServiceTemplateStatus\.KubernetesConstraint) '
       # Renaming phase or changing duration and integer representations breaks clients and stored objects
       # Fix in the next API version with Conditions, unit-suffixed durations, and bounded int32 fields
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: '^(nophase: .*ClusterIPAMStatus\.Phase|nodurations: field ServiceHelmOptions\.Timeout|integers: field AddressSpaceSpec\.Prefix)'
       # Replacing maps with lists or References with Refs changes the v1beta1 wire contract
       # Fix in the next API version with keyed list elements and abbreviated reference fields
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: '^(nomaps: field ComponentsCommonStatus\.(CAPIContracts|Components)|noreferences: .*ClusterIdentity\.References)'
       # controller-gen rejects listType on fields declared with the Providers named slice
       # Remove when KAL recognizes the atomic marker on the Providers type
       - linters:
           - kubeapilinter
-        path: ^api/v1beta1/
+        path: ^api/v1beta[12]/
         text: 'ssatags: (ClusterTemplateSpec\.Providers|ClusterTemplateStatus\.Providers|ComponentStatus\.ExposedProviders|ProviderTemplateSpec\.Providers|ProviderTemplateStatus\.Providers|ComponentsCommonStatus\.AvailableProviders) should have a listType marker'
+      # v1beta2 embeds these v1beta1 named types; KAL does not inherit their validation across packages
+      - linters:
+          - kubeapilinter
+        path: ^api/v1beta2/
+        text: 'optionalfields: field (ClusterDeploymentSpec\.IPAMClaim|ClusterDeployment\.Status|ServiceSpec\.Provider|MultiClusterService\.Status) '
 issues:
   max-same-issues: 0 # report every affected field rather than collapsing repeated diagnostics
   max-issues-per-linter: 0 # never truncate the KAL migration inventory

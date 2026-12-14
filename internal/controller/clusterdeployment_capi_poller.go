@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	schemeutil "github.com/K0rdent/kcm/internal/util/scheme"
@@ -37,10 +38,10 @@ import (
 // already set.
 //
 // Regional clients are cached per region for the duration of a single tick.
-func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context) ([]*kcmv1.ClusterDeployment, error) {
+func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context) ([]*kcmv2.ClusterDeployment, error) {
 	l := ctrl.LoggerFrom(ctx)
 
-	cds := new(kcmv1.ClusterDeploymentList)
+	cds := new(kcmv2.ClusterDeploymentList)
 	if err := r.MgmtClient.List(ctx, cds); err != nil {
 		return nil, fmt.Errorf("failed to list ClusterDeployments: %w", err)
 	}
@@ -51,7 +52,7 @@ func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context
 	// region name -> regional client, reused within a single tick
 	rgnClients := make(map[string]client.Client)
 
-	enqueue := make([]*kcmv1.ClusterDeployment, 0, len(cds.Items))
+	enqueue := make([]*kcmv2.ClusterDeployment, 0, len(cds.Items))
 	for i := range cds.Items {
 		cd := &cds.Items[i]
 		if !cd.DeletionTimestamp.IsZero() || cd.Spec.DryRun {
@@ -82,7 +83,7 @@ func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context
 // resolveCAPIClusterClient returns the client for the cluster where cd's CAPI
 // Cluster lives, reusing entries in cache (keyed by region name) so the
 // kubeconfig Secret is fetched at most once per region per tick.
-func (r *ClusterDeploymentReconciler) resolveCAPIClusterClient(ctx context.Context, cd *kcmv1.ClusterDeployment, cache map[string]client.Client) (client.Client, error) {
+func (r *ClusterDeploymentReconciler) resolveCAPIClusterClient(ctx context.Context, cd *kcmv2.ClusterDeployment, cache map[string]client.Client) (client.Client, error) {
 	cred := new(kcmv1.Credential)
 	credKey := client.ObjectKey{Namespace: cd.Namespace, Name: cd.Spec.Credential}
 	if err := r.MgmtClient.Get(ctx, credKey, cred); err != nil {
@@ -114,7 +115,7 @@ func (r *ClusterDeploymentReconciler) resolveCAPIClusterClient(ctx context.Conte
 // Deleting -> DeletionCompleted, or mark previously-known Clusters as
 // Missing). A CD that never had a CAPIClusterSummary condition is treated
 // as legitimately Cluster-less (e.g., a template that does not produce one).
-func (*ClusterDeploymentReconciler) capiClusterConditionDrifted(ctx context.Context, cl client.Client, cd *kcmv1.ClusterDeployment) (bool, error) {
+func (*ClusterDeploymentReconciler) capiClusterConditionDrifted(ctx context.Context, cl client.Client, cd *kcmv2.ClusterDeployment) (bool, error) {
 	clusters := new(clusterapiv1.ClusterList)
 	if err := cl.List(
 		ctx, clusters,

@@ -21,7 +21,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	validationutil "github.com/K0rdent/kcm/internal/util/validation"
 )
 
@@ -30,12 +30,13 @@ type MultiClusterServiceValidator struct{}
 const invalidMultiClusterServiceMsg = "the MultiClusterService is invalid"
 
 func (v *MultiClusterServiceValidator) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr, &kcmv1.MultiClusterService{}).
+	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.MultiClusterService{}).
 		WithValidator(v).
+		WithConverter(newMultiClusterServiceConverter).
 		Complete()
 }
 
-var _ admission.Validator[*kcmv1.MultiClusterService] = &MultiClusterServiceValidator{}
+var _ admission.Validator[*kcmv2.MultiClusterService] = &MultiClusterServiceValidator{}
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type.
 //
@@ -44,7 +45,7 @@ var _ admission.Validator[*kcmv1.MultiClusterService] = &MultiClusterServiceVali
 // migration to a new management cluster are all creates of an object that may predate this
 // validation. The adapter ignores the reloader setting either way, so this only warns the
 // user that it has no effect.
-func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv1.MultiClusterService) (admission.Warnings, error) {
+func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv2.MultiClusterService) (admission.Warnings, error) {
 	var warnings admission.Warnings
 
 	// No API calls: run before the checks below so an invalid syncMode fails fast.
@@ -73,7 +74,7 @@ func (*MultiClusterServiceValidator) ValidateCreate(_ context.Context, mcs *kcmv
 //     spec may fail validation for an unrelated reason (e.g. malformed provider config)
 //     without having requested drift detection, in which case the new, newly-introduced
 //     drift-detection request must still be rejected.
-func (*MultiClusterServiceValidator) ValidateUpdate(_ context.Context, oldMCS, newMCS *kcmv1.MultiClusterService) (admission.Warnings, error) {
+func (*MultiClusterServiceValidator) ValidateUpdate(_ context.Context, oldMCS, newMCS *kcmv2.MultiClusterService) (admission.Warnings, error) {
 	var warnings admission.Warnings
 
 	if newMCS.DeletionTimestamp.IsZero() {
@@ -97,6 +98,6 @@ func (*MultiClusterServiceValidator) ValidateUpdate(_ context.Context, oldMCS, n
 }
 
 // ValidateDelete implements webhook.Validator so a webhook will be registered for the type.
-func (*MultiClusterServiceValidator) ValidateDelete(context.Context, *kcmv1.MultiClusterService) (admission.Warnings, error) {
+func (*MultiClusterServiceValidator) ValidateDelete(context.Context, *kcmv2.MultiClusterService) (admission.Warnings, error) {
 	return nil, nil
 }

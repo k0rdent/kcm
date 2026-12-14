@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func RegionClusterReference(ctx context.Context, mgmtClient client.Client, systemNamespace string, rgn *kcmv1.Region) error {
@@ -39,7 +40,7 @@ func RegionClusterReference(ctx context.Context, mgmtClient client.Client, syste
 	}
 	if rgn.Spec.ClusterDeployment != nil {
 		cld := &metav1.PartialObjectMetadata{}
-		cld.SetGroupVersionKind(kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind))
+		cld.SetGroupVersionKind(kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind))
 		cldKey := client.ObjectKey{
 			Namespace: rgn.Spec.ClusterDeployment.Namespace,
 			Name:      rgn.Spec.ClusterDeployment.Name,
@@ -58,7 +59,7 @@ func RegionDeletionAllowed(ctx context.Context, mgmtClient client.Client, rgn *k
 	}
 
 	for _, cred := range creds.Items {
-		clusterDeployments := &kcmv1.ClusterDeploymentList{}
+		clusterDeployments := &kcmv2.ClusterDeploymentList{}
 		if err := mgmtClient.List(ctx, clusterDeployments,
 			client.InNamespace(cred.Namespace),
 			client.MatchingFields{kcmv1.ClusterDeploymentCredentialIndexKey: cred.Name},

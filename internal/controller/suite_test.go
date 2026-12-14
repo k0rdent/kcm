@@ -53,9 +53,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/record"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	kcmwebhook "github.com/K0rdent/kcm/internal/webhook"
+	"github.com/K0rdent/kcm/test/util/crds"
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
@@ -101,10 +103,15 @@ var _ = BeforeSuite(func() {
 	)
 	Expect(err).NotTo(HaveOccurred())
 
+	chartCRDs, err := crds.Load(
+		filepath.Join("..", "..", "templates", "provider", "kcm", "templates", "crds"),
+		filepath.Join("..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
+	)
+	Expect(err).NotTo(HaveOccurred())
+
 	testEnv = &envtest.Environment{
+		CRDs: chartCRDs,
 		CRDDirectoryPaths: []string{
-			filepath.Join("..", "..", "templates", "provider", "kcm", "templates", "crds"),
-			filepath.Join("..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
 			filepath.Join("..", "..", "bin", "crd"),
 		},
 		ErrorIfCRDPathMissing: true,
@@ -127,6 +134,8 @@ var _ = BeforeSuite(func() {
 	Expect(cfg).NotTo(BeNil())
 
 	Expect(kcmv1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+	Expect(kcmv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(sourcev1.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(helmcontrollerv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(addoncontrollerv1beta1.AddToScheme(scheme.Scheme)).To(Succeed())
@@ -169,10 +178,13 @@ var _ = BeforeSuite(func() {
 	mgrClient = mgr.GetClient()
 	Expect(mgrClient).NotTo(BeNil())
 
-	err = kcmv1.SetupIndexers(ctx, mgr)
+	err = kcmv2.SetupIndexers(ctx, mgr)
 	Expect(err).NotTo(HaveOccurred())
 
 	err = (&kcmwebhook.ClusterDeploymentValidator{}).SetupWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = (&kcmwebhook.MultiClusterServiceValidator{}).SetupWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
 	err = (&kcmwebhook.ManagementValidator{}).SetupWebhookWithManager(mgr)
@@ -216,6 +228,24 @@ var _ = BeforeSuite(func() {
 		}
 		return conn.Close()
 	}).Should(Succeed())
+
+	// envtest wires the conversion webhook only for Hub/Convertible types,
+	// so the CRDs with a registered converter are pointed at the server here.
+	for _, name := range []string{"clusterdeployments.k0rdent.mirantis.com", "multiclusterservices.k0rdent.mirantis.com"} {
+		crd := new(apiextv1.CustomResourceDefinition)
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, crd)).To(Succeed())
+		crd.Spec.Conversion = &apiextv1.CustomResourceConversion{
+			Strategy: apiextv1.WebhookConverter,
+			Webhook: &apiextv1.WebhookConversion{
+				ClientConfig: &apiextv1.WebhookClientConfig{
+					URL:      new("https://" + addrPort + "/convert"),
+					CABundle: webhookInstallOptions.LocalServingCAData,
+				},
+				ConversionReviewVersions: []string{"v1"},
+			},
+		}
+		Expect(k8sClient.Update(ctx, crd)).To(Succeed())
+	}
 
 	Expect(seedClusterScopedResources(ctx, k8sClient)).To(Succeed())
 	Expect(seedStateManagementProvider(ctx, k8sClient)).To(Succeed())

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	am "github.com/K0rdent/kcm/test/objects/accessmanagement"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
@@ -79,7 +80,7 @@ func TestAccessManagementValidateCreate(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: kubeutil.DefaultSystemNamespace}
 			warn, err := validator.ValidateCreate(ctx, tt.am)
@@ -250,7 +251,7 @@ func TestAccessManagementValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: kubeutil.DefaultSystemNamespace}
 			warn, err := validator.ValidateDelete(ctx, tt.am)
@@ -360,7 +361,7 @@ func TestAccessManagementValidateClusterTemplateRemovals(t *testing.T) {
 		ct.Labels = map[string]string{kcmv1.KCMManagedLabelKey: kcmv1.KCMManagedLabelValue}
 		return ct
 	}
-	usedBy := func(namespace, templateName string) *kcmv1.ClusterDeployment {
+	usedBy := func(namespace, templateName string) *kcmv2.ClusterDeployment {
 		return clusterdeployment.NewClusterDeployment(
 			clusterdeployment.WithName("cd-"+namespace+"-"+templateName),
 			clusterdeployment.WithNamespace(namespace),
@@ -497,7 +498,7 @@ func TestAccessManagementValidateClusterTemplateRemovals(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(append(slices.Clone(distributed), tt.existing...)...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: systemNamespace}
 

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/serviceset"
 	statusutil "github.com/K0rdent/kcm/internal/util/status"
 	"github.com/K0rdent/kcm/test/e2e/kubeclient"
@@ -36,18 +37,18 @@ import (
 )
 
 // BuildMultiClusterService constructs a MultiClusterService spec for the given ClusterDeployment.
-func BuildMultiClusterService(cd *kcmv1.ClusterDeployment, multiClusterServiceTemplate, serviceNamespace, multiClusterServiceMatchLabel, name string) *kcmv1.MultiClusterService {
-	return &kcmv1.MultiClusterService{
+func BuildMultiClusterService(cd *kcmv2.ClusterDeployment, multiClusterServiceTemplate, serviceNamespace, multiClusterServiceMatchLabel, name string) *kcmv2.MultiClusterService {
+	return &kcmv2.MultiClusterService{
 		Kind:      kcmv1.MultiClusterServiceKind,
 		Name:      name,
 		Namespace: cd.Namespace,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{
 				MatchLabels: map[string]string{
 					multiClusterServiceMatchLabel: cd.Name,
 				},
 			},
-			ServiceSpec: kcmv1.ServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Provider: kcmv1.StateManagementProviderConfig{},
 				Services: []kcmv1.Service{
 					{
@@ -61,7 +62,7 @@ func BuildMultiClusterService(cd *kcmv1.ClusterDeployment, multiClusterServiceTe
 	}
 }
 
-func CreateMultiClusterService(ctx context.Context, cl client.Client, mcs *kcmv1.MultiClusterService) {
+func CreateMultiClusterService(ctx context.Context, cl client.Client, mcs *kcmv2.MultiClusterService) {
 	Expect(mcs).NotTo(BeNil())
 	Expect(mcs.Kind).To(Equal(kcmv1.MultiClusterServiceKind))
 
@@ -78,7 +79,7 @@ func CreateMultiClusterService(ctx context.Context, cl client.Client, mcs *kcmv1
 func CreateMultiClusterServiceWithDelete(
 	ctx context.Context,
 	cl client.Client,
-	mcs *kcmv1.MultiClusterService,
+	mcs *kcmv2.MultiClusterService,
 ) func() error {
 	CreateMultiClusterService(ctx, cl, mcs)
 	mcsKey := client.ObjectKeyFromObject(mcs)
@@ -90,7 +91,7 @@ func CreateMultiClusterServiceWithDelete(
 		}
 
 		Eventually(func() bool {
-			err := cl.Get(ctx, mcsKey, &kcmv1.MultiClusterService{})
+			err := cl.Get(ctx, mcsKey, &kcmv2.MultiClusterService{})
 			return apierrors.IsNotFound(err)
 		}).WithTimeout(5 * time.Minute).WithPolling(3 * time.Second).Should(BeTrue())
 
@@ -100,7 +101,7 @@ func CreateMultiClusterServiceWithDelete(
 	}
 }
 
-func DeleteMultiClusterService(ctx context.Context, cl client.Client, mc *kcmv1.MultiClusterService) {
+func DeleteMultiClusterService(ctx context.Context, cl client.Client, mc *kcmv2.MultiClusterService) {
 	mcKey := client.ObjectKeyFromObject(mc)
 	Eventually(func() error {
 		err := client.IgnoreNotFound(cl.Delete(ctx, mc))
@@ -111,7 +112,7 @@ func DeleteMultiClusterService(ctx context.Context, cl client.Client, mc *kcmv1.
 	}, 1*time.Minute, 10*time.Second).Should(Succeed())
 
 	Eventually(func() bool {
-		err := cl.Get(ctx, mcKey, &kcmv1.MultiClusterService{})
+		err := cl.Get(ctx, mcKey, &kcmv2.MultiClusterService{})
 		return apierrors.IsNotFound(err)
 	}).WithTimeout(5 * time.Minute).WithPolling(3 * time.Second).Should(BeTrue())
 	logs.Printf("Deleted MultiClusterService [%s]", mcKey)
@@ -166,8 +167,8 @@ func ValidateMultiClusterService(ctx context.Context, kc *kubeclient.KubeClient,
 	}).WithTimeout(20 * time.Minute).WithPolling(10 * time.Second).Should(Succeed())
 }
 
-func GetMultiClusterService(ctx context.Context, cl client.Client, key client.ObjectKey) (*kcmv1.MultiClusterService, error) {
-	mcs := &kcmv1.MultiClusterService{}
+func GetMultiClusterService(ctx context.Context, cl client.Client, key client.ObjectKey) (*kcmv2.MultiClusterService, error) {
+	mcs := &kcmv2.MultiClusterService{}
 	if err := cl.Get(ctx, key, mcs); err != nil {
 		return nil, err
 	}
@@ -215,7 +216,7 @@ func ValidateMCSConditions(ctx context.Context, cl client.Client, mcsKey client.
 }
 
 // ValidateServiceSet validates the ServiceSet associated with the provided CD and MCS.
-func ValidateServiceSet(ctx context.Context, cl client.Client, systemNamespace string, cd *kcmv1.ClusterDeployment, mcs *kcmv1.MultiClusterService) {
+func ValidateServiceSet(ctx context.Context, cl client.Client, systemNamespace string, cd *kcmv2.ClusterDeployment, mcs *kcmv2.MultiClusterService) {
 	serviceSetKey := serviceset.ObjectKey(systemNamespace, cd, mcs)
 	services := make([]client.ObjectKey, len(mcs.Spec.ServiceSpec.Services))
 	for i, svc := range mcs.Spec.ServiceSpec.Services {

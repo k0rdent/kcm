@@ -27,6 +27,7 @@ import (
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/serviceset"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	"github.com/K0rdent/kcm/test/e2e/clusterdeployment"
@@ -271,7 +272,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
 			mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValues
 			mcsServiceSpec := mcs.Spec.ServiceSpec
-			mcs.Spec.ServiceSpec = kcmv1.ServiceSpec{}
+			mcs.Spec.ServiceSpec = kcmv2.ServiceSpec{}
 			multiclusterservice.CreateMultiClusterService(ctx, kc.CrClient, mcs)
 
 			Eventually(func() error {
@@ -316,7 +317,7 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 			mcs := multiclusterservice.BuildMultiClusterService(sd, multiClusterServiceTemplate, mcsServiceNamespace, multiClusterServiceMatchLabel, multiClusterServiceName)
 			mcs.Spec.ServiceSpec.Services[0].Values = mcsServiceValues
 			mcsServiceSpec := mcs.Spec.ServiceSpec
-			mcs.Spec.ServiceSpec = kcmv1.ServiceSpec{}
+			mcs.Spec.ServiceSpec = kcmv2.ServiceSpec{}
 			multiclusterservice.CreateMultiClusterService(ctx, kc.CrClient, mcs)
 
 			Eventually(func() error {
@@ -378,7 +379,7 @@ func waitForServiceSetTransition(
 	}).WithTimeout(10 * time.Minute).WithPolling(10 * time.Second).Should(Succeed())
 }
 
-func validateClusterProfile(ctx context.Context, key crclient.ObjectKey, spec kcmv1.ServiceSpec, kc *kubeclient.KubeClient) {
+func validateClusterProfile(ctx context.Context, key crclient.ObjectKey, spec kcmv2.ServiceSpec, kc *kubeclient.KubeClient) {
 	profile := new(addoncontrollerv1beta1.Profile)
 	Eventually(func() error {
 		Expect(kc.CrClient.Get(ctx, key, profile)).Error().NotTo(HaveOccurred(), "failed to fetch Profile")
@@ -386,7 +387,7 @@ func validateClusterProfile(ctx context.Context, key crclient.ObjectKey, spec kc
 	}).WithTimeout(20 * time.Minute).WithPolling(10 * time.Second).Should(Succeed())
 }
 
-func validateProfileSpec(ctx context.Context, profileSpec addoncontrollerv1beta1.Spec, serviceSpec kcmv1.ServiceSpec, kc *kubeclient.KubeClient) error {
+func validateProfileSpec(ctx context.Context, profileSpec addoncontrollerv1beta1.Spec, serviceSpec kcmv2.ServiceSpec, kc *kubeclient.KubeClient) error {
 	serviceTemplatesToCharts := make(map[string]string)
 	for _, svc := range serviceSpec.Services {
 		svcTemplate := &kcmv1.ServiceTemplate{}
@@ -416,7 +417,7 @@ func validateProfileSpec(ctx context.Context, profileSpec addoncontrollerv1beta1
 }
 
 // createAndWaitCluster centralizes cluster creation, waiting for deploy and returns the created ClusterDeployment + delete function.
-func createAndWaitCluster(ctx context.Context, kc *kubeclient.KubeClient, clusterName string) (*kcmv1.ClusterDeployment, func() error) {
+func createAndWaitCluster(ctx context.Context, kc *kubeclient.KubeClient, clusterName string) (*kcmv2.ClusterDeployment, func() error) {
 	dockerTemplates := templates.FindLatestTemplatesWithType(
 		clusterTemplates,
 		templates.TemplateDockerCluster,
@@ -449,7 +450,7 @@ func createAndWaitCluster(ctx context.Context, kc *kubeclient.KubeClient, cluste
 }
 
 // updateClusterDeploymentTemplate updates the template for a service inside a ClusterDeployment.
-func updateClusterDeploymentTemplate(ctx context.Context, sd *kcmv1.ClusterDeployment, version string) {
+func updateClusterDeploymentTemplate(ctx context.Context, sd *kcmv2.ClusterDeployment, version string) {
 	Eventually(func() error {
 		Expect(kc.CrClient.Get(ctx, crclient.ObjectKeyFromObject(sd), sd)).NotTo(HaveOccurred(), "failed to fetch ServiceDeployment")
 
@@ -470,8 +471,8 @@ func updateClusterDeploymentTemplate(ctx context.Context, sd *kcmv1.ClusterDeplo
 }
 
 // updateClusterDeploymentLabel sets the given label value on the given ClusterDeployment.
-func updateClusterDeploymentLabel(ctx context.Context, cl crclient.Client, cd *kcmv1.ClusterDeployment, label, value string) {
-	toUpdate := kcmv1.ClusterDeployment{}
+func updateClusterDeploymentLabel(ctx context.Context, cl crclient.Client, cd *kcmv2.ClusterDeployment, label, value string) {
+	toUpdate := kcmv2.ClusterDeployment{}
 	Expect(cl.Get(ctx, crclient.ObjectKeyFromObject(cd), &toUpdate)).NotTo(HaveOccurred())
 	if toUpdate.Labels == nil {
 		toUpdate.Labels = map[string]string{}

@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
 	"github.com/K0rdent/kcm/test/objects/rbacpolicy"
 	"github.com/K0rdent/kcm/test/scheme"
@@ -188,7 +189,7 @@ func TestRBACPolicyValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentRBACPolicyIndexKey, kcmv1.ExtractRBACPolicyNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentRBACPolicyIndexKey, kcmv2.ExtractRBACPolicyNameFromClusterDeployment).
 				Build()
 			validator := &RBACPolicyValidator{Client: c}
 			_, err := validator.ValidateDelete(ctx, tt.policy)

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
 	"github.com/K0rdent/kcm/test/objects/management"
 	"github.com/K0rdent/kcm/test/objects/multiclusterservice"
@@ -118,7 +119,7 @@ func TestProviderTemplateValidateDelete(t *testing.T) {
 				NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplatesIndexKey, kcmv1.ExtractServiceTemplateNamesFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplatesIndexKey, kcmv2.ExtractServiceTemplateNamesFromClusterDeployment).
 				Build()
 
 			validator := &ProviderTemplateValidator{
@@ -172,7 +173,7 @@ func TestClusterTemplateValidateDelete(t *testing.T) {
 			}}),
 		)
 	}
-	newClusterDeployment := func(namespace, templateName string) *kcmv1.ClusterDeployment {
+	newClusterDeployment := func(namespace, templateName string) *kcmv2.ClusterDeployment {
 		return clusterdeployment.NewClusterDeployment(
 			clusterdeployment.WithNamespace(namespace),
 			clusterdeployment.WithClusterTemplate(templateName),
@@ -307,7 +308,7 @@ func TestClusterTemplateValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateChartRefIndexKey, kcmv1.ExtractChartRefFromClusterTemplate).
 				Build()
 			validator := &ClusterTemplateValidator{
@@ -441,8 +442,8 @@ func TestServiceTemplateValidateDelete(t *testing.T) {
 				NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplatesIndexKey, kcmv1.ExtractServiceTemplateNamesFromClusterDeployment).
-				WithIndex(&kcmv1.MultiClusterService{}, kcmv1.MultiClusterServiceTemplatesIndexKey, kcmv1.ExtractServiceTemplateNamesFromMultiClusterService).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplatesIndexKey, kcmv2.ExtractServiceTemplateNamesFromClusterDeployment).
+				WithIndex(&kcmv2.MultiClusterService{}, kcmv1.MultiClusterServiceTemplatesIndexKey, kcmv2.ExtractServiceTemplateNamesFromMultiClusterService).
 				Build()
 
 			validator := &ServiceTemplateValidator{

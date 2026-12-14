@@ -265,8 +265,12 @@ type ServiceHelmOptions struct {
 }
 
 // +kubebuilder:validation:MinProperties=0
+// +kubebuilder:validation:XValidation:rule="(!has(self.syncMode) || self.syncMode == 'Continuous') && (!has(self.priority) || self.priority == 100) && (!has(self.templateResourceRefs) || size(self.templateResourceRefs) == 0) && (!has(self.policyRefs) || size(self.policyRefs) == 0) && (!has(self.driftIgnore) || size(self.driftIgnore) == 0) && (!has(self.driftExclusions) || size(self.driftExclusions) == 0) && (!has(self.stopOnConflict) || !self.stopOnConflict) && (!has(self.reload) || !self.reload) && (!has(self.continueOnError) || !self.continueOnError)",message="the deprecated fields syncMode, templateResourceRefs, policyRefs, driftIgnore, driftExclusions, priority, stopOnConflict, reload and continueOnError are no longer accepted: set them under provider.config (they are not part of v1beta2)"
 
 // ServiceSpec contains all the spec related to deployment of services.
+//
+// v1beta2 drops the Sveltos-specific fields; a v1beta1 write that still sets one of them
+// (beyond the CRD defaults) is rejected by the schema, existing objects are converted.
 type ServiceSpec struct {
 	// +optional
 
@@ -528,7 +532,7 @@ type UpgradePath struct {
 }
 
 // +kubebuilder:object:root=true
-// +kubebuilder:storageversion
+// +kubebuilder:deprecatedversion:warning="k0rdent.mirantis.com/v1beta1 MultiClusterService is deprecated, use k0rdent.mirantis.com/v1beta2"
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=mcs
 // +kubebuilder:printcolumn:name="Clusters",type="string",JSONPath=`.status.conditions[?(@.type=="ClusterInReadyState")].message`,description="Number of ready out of total selected clusters",priority=0

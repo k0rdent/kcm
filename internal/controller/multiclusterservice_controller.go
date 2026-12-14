@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/metrics"
 	"github.com/K0rdent/kcm/internal/record"
 	"github.com/K0rdent/kcm/internal/serviceset"
@@ -65,7 +66,7 @@ func (r *MultiClusterServiceReconciler) Reconcile(ctx context.Context, req ctrl.
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Reconciling MultiClusterService")
 
-	mcs := &kcmv1.MultiClusterService{}
+	mcs := &kcmv2.MultiClusterService{}
 	err = r.Client.Get(ctx, req.NamespacedName, mcs)
 	if apierrors.IsNotFound(err) {
 		l.Info("MultiClusterService not found, ignoring since object must be deleted")
@@ -107,7 +108,7 @@ func (r *MultiClusterServiceReconciler) Reconcile(ctx context.Context, req ctrl.
 	return r.reconcileUpdate(ctx, mcs)
 }
 
-func (r *MultiClusterServiceReconciler) reconcileUpdate(ctx context.Context, mcs *kcmv1.MultiClusterService) (result ctrl.Result, err error) {
+func (r *MultiClusterServiceReconciler) reconcileUpdate(ctx context.Context, mcs *kcmv2.MultiClusterService) (result ctrl.Result, err error) {
 	l := ctrl.LoggerFrom(ctx)
 
 	if controllerutil.AddFinalizer(mcs, kcmv1.MultiClusterServiceFinalizer) {
@@ -212,7 +213,7 @@ func (r *MultiClusterServiceReconciler) reconcileUpdate(ctx context.Context, mcs
 		}
 	}
 
-	clusters := new(kcmv1.ClusterDeploymentList)
+	clusters := new(kcmv2.ClusterDeploymentList)
 	if !selector.Empty() {
 		if err := r.Client.List(ctx, clusters, client.MatchingLabelsSelector{Selector: selector}); err != nil {
 			return ctrl.Result{}, errors.Join(errs, fmt.Errorf("failed to list ClusterDeployments: %w", err))
@@ -290,7 +291,7 @@ func (r *MultiClusterServiceReconciler) reconcileUpdate(ctx context.Context, mcs
 // blocked lists the clusters this reconcile found waiting on a MultiClusterService dependency;
 // they are excluded from the numerator so that this condition agrees with the same clusters'
 // entries in .status.matchingClusters, which setMatchingClusters reports as not deployed.
-func (*MultiClusterServiceReconciler) setClustersCondition(ctx context.Context, mcs *kcmv1.MultiClusterService, totalClusters int, serviceSets []kcmv1.ServiceSet, blocked []blockedCluster) {
+func (*MultiClusterServiceReconciler) setClustersCondition(ctx context.Context, mcs *kcmv2.MultiClusterService, totalClusters int, serviceSets []kcmv1.ServiceSet, blocked []blockedCluster) {
 	l := ctrl.LoggerFrom(ctx)
 	l.V(1).Info("Reconciling MultiClusterService conditions")
 
@@ -376,7 +377,7 @@ func clusterTargetKeyFromRef(ref *corev1.ObjectReference) clusterTargetKey {
 // one matching cluster: that cluster is neither confirmed ready nor confirmed blocked, so
 // reporting True or False would assert something we don't actually know, even if other clusters
 // were genuinely found blocked in the same reconcile.
-func (*MultiClusterServiceReconciler) setDependencyReadyCondition(mcs *kcmv1.MultiClusterService, blocked []blockedCluster, checkErr error) {
+func (*MultiClusterServiceReconciler) setDependencyReadyCondition(mcs *kcmv2.MultiClusterService, blocked []blockedCluster, checkErr error) {
 	c := metav1.Condition{
 		Type:               kcmv1.MultiClusterServiceDependencyReadyCondition,
 		Status:             metav1.ConditionTrue,
@@ -441,7 +442,7 @@ func countJoinedErrors(err error) int {
 // selector (or the self-management one). ServiceSets preserved by KeepServicesOnSelectorMismatch
 // keep running but are left out of the MCS status until their cluster matches again.
 func filterCurrentlyMatchingServiceSets(
-	mcs *kcmv1.MultiClusterService,
+	mcs *kcmv2.MultiClusterService,
 	serviceSets []kcmv1.ServiceSet,
 	matchingClusterKeys map[client.ObjectKey]struct{},
 ) []kcmv1.ServiceSet {
@@ -464,7 +465,7 @@ func filterCurrentlyMatchingServiceSets(
 // updates MultiClusterService object's status. blocked provides an entry for each matching cluster whose
 // ServiceSet does not exist yet because it is waiting on a MultiClusterService dependency, so that such
 // clusters are still surfaced in the status instead of silently missing from it.
-func (r *MultiClusterServiceReconciler) setMatchingClusters(ctx context.Context, mcs *kcmv1.MultiClusterService, serviceSets []kcmv1.ServiceSet, blocked []blockedCluster) error {
+func (r *MultiClusterServiceReconciler) setMatchingClusters(ctx context.Context, mcs *kcmv2.MultiClusterService, serviceSets []kcmv1.ServiceSet, blocked []blockedCluster) error {
 	l := ctrl.LoggerFrom(ctx)
 	l.V(1).Info("Reconciling MultiClusterService matching clusters")
 	now := metav1.NewTime(r.timeFunc())
@@ -574,7 +575,7 @@ func (r *MultiClusterServiceReconciler) clusterRegional(ctx context.Context, ref
 	if ref.Kind != kcmv1.ClusterDeploymentKind {
 		return false, nil
 	}
-	cd := new(kcmv1.ClusterDeployment)
+	cd := new(kcmv2.ClusterDeployment)
 	key := client.ObjectKey{Name: ref.Name, Namespace: ref.Namespace}
 	if err := r.Client.Get(ctx, key, cd); err != nil {
 		return false, fmt.Errorf("failed to get ClusterDeployment %s: %w", key, err)
@@ -589,7 +590,7 @@ func (r *MultiClusterServiceReconciler) clusterRegional(ctx context.Context, ref
 
 // updateStatus check whether status needs to be updated, if so updates the status for the MultiClusterService object
 // and returns a flag whether requeue should happen and an error.
-func (r *MultiClusterServiceReconciler) updateStatus(ctx context.Context, oldObj, newObj *kcmv1.MultiClusterService) (bool, error) {
+func (r *MultiClusterServiceReconciler) updateStatus(ctx context.Context, oldObj, newObj *kcmv2.MultiClusterService) (bool, error) {
 	// we'll requeue if no changes were applied to keep tracking ClusterDeployments
 	// which were created or updated.
 	if equality.Semantic.DeepEqual(oldObj.Status, newObj.Status) {
@@ -622,7 +623,7 @@ func handleMultiClusterServiceFailedCondition(cond metav1.Condition) (errMsg, wa
 	return errMsg, warning
 }
 
-func (r *MultiClusterServiceReconciler) reconcileDelete(ctx context.Context, mcs *kcmv1.MultiClusterService) (result ctrl.Result, err error) {
+func (r *MultiClusterServiceReconciler) reconcileDelete(ctx context.Context, mcs *kcmv2.MultiClusterService) (result ctrl.Result, err error) {
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Deleting MultiClusterService")
 
@@ -686,7 +687,7 @@ func (r *MultiClusterServiceReconciler) SetupWithManager(mgr ctrl.Manager) error
 		WithOptions(controller.TypedOptions[ctrl.Request]{
 			RateLimiter: ratelimitutil.DefaultFastSlow(),
 		}).
-		For(&kcmv1.MultiClusterService{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		For(&kcmv2.MultiClusterService{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Watches(
 			&kcmv1.ServiceSet{},
 			kubeutil.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
@@ -697,7 +698,7 @@ func (r *MultiClusterServiceReconciler) SetupWithManager(mgr ctrl.Manager) error
 				if serviceSet.Spec.MultiClusterService == "" {
 					return nil, nil
 				}
-				mcs := new(kcmv1.MultiClusterService)
+				mcs := new(kcmv2.MultiClusterService)
 				if err := r.Client.Get(ctx, client.ObjectKey{Name: serviceSet.Spec.MultiClusterService}, mcs); err != nil {
 					if apierrors.IsNotFound(err) {
 						return nil, nil
@@ -710,7 +711,7 @@ func (r *MultiClusterServiceReconciler) SetupWithManager(mgr ctrl.Manager) error
 
 	if r.IsDisabledValidationWH {
 		managedController.Watches(&kcmv1.ServiceTemplate{}, kubeutil.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) ([]ctrl.Request, error) {
-			mcss := new(kcmv1.MultiClusterServiceList)
+			mcss := new(kcmv2.MultiClusterServiceList)
 			if err := mgr.GetClient().List(ctx, mcss, client.InNamespace(o.GetNamespace()), client.MatchingFields{kcmv1.MultiClusterServiceTemplatesIndexKey: o.GetName()}); err != nil {
 				return nil, fmt.Errorf("failed to list MultiClusterServices by ServiceTemplate %s: %w", o.GetName(), err)
 			}
@@ -746,8 +747,8 @@ func (r *MultiClusterServiceReconciler) SetupWithManager(mgr ctrl.Manager) error
 // nil for the self-management ServiceSet).
 func (r *MultiClusterServiceReconciler) createOrUpdateServiceSet(
 	ctx context.Context,
-	mcs *kcmv1.MultiClusterService,
-	cd *kcmv1.ClusterDeployment,
+	mcs *kcmv2.MultiClusterService,
+	cd *kcmv2.ClusterDeployment,
 ) error {
 	serviceSetObjectKey := serviceset.ObjectKey(r.SystemNamespace, cd, mcs)
 	opRequisites := serviceset.OperationRequisites{
@@ -768,7 +769,7 @@ func (r *MultiClusterServiceReconciler) createOrUpdateServiceSet(
 	return serviceset.NewProcessor(r.Client).CreateOrUpdateServiceSet(ctx, op, serviceSet)
 }
 
-func (r *MultiClusterServiceReconciler) cleanupServiceSets(ctx context.Context, mcs *kcmv1.MultiClusterService) error {
+func (r *MultiClusterServiceReconciler) cleanupServiceSets(ctx context.Context, mcs *kcmv2.MultiClusterService) error {
 	if mcs.Spec.KeepServicesOnSelectorMismatch {
 		return nil
 	}
@@ -814,7 +815,7 @@ func (r *MultiClusterServiceReconciler) cleanupServiceSets(ctx context.Context, 
 			continue
 		}
 
-		cd := new(kcmv1.ClusterDeployment)
+		cd := new(kcmv2.ClusterDeployment)
 		key := client.ObjectKey{Namespace: serviceSet.Namespace, Name: serviceSet.Spec.Cluster}
 		if err := r.Client.Get(ctx, key, cd); err != nil {
 			return fmt.Errorf("failed to get ClusterDeployment %s: %w", key.String(), err)
@@ -831,7 +832,7 @@ func (r *MultiClusterServiceReconciler) cleanupServiceSets(ctx context.Context, 
 	return errs
 }
 
-func (*MultiClusterServiceReconciler) setCondition(mcs *kcmv1.MultiClusterService, typ string, err error) bool {
+func (*MultiClusterServiceReconciler) setCondition(mcs *kcmv2.MultiClusterService, typ string, err error) bool {
 	reason, cstatus, msg := kcmv1.SucceededReason, metav1.ConditionTrue, ""
 	if err != nil {
 		reason, cstatus, msg = kcmv1.FailedReason, metav1.ConditionFalse, err.Error()
@@ -879,7 +880,7 @@ type resolvedDependency struct {
 	desiredByNamespace map[string]desiredVersions
 
 	// mcs is the dependency MultiClusterService itself.
-	mcs *kcmv1.MultiClusterService
+	mcs *kcmv2.MultiClusterService
 
 	// name is the name of the dependency MultiClusterService.
 	name string
@@ -887,12 +888,12 @@ type resolvedDependency struct {
 
 // resolveDependencies resolves every entry of mcs.Spec.DependsOn once - see resolvedDependency's
 // doc comment for why this must happen only once per reconcile rather than once per target.
-func (r *MultiClusterServiceReconciler) resolveDependencies(ctx context.Context, mcs *kcmv1.MultiClusterService) []resolvedDependency {
+func (r *MultiClusterServiceReconciler) resolveDependencies(ctx context.Context, mcs *kcmv2.MultiClusterService) []resolvedDependency {
 	deps := make([]resolvedDependency, 0, len(mcs.Spec.DependsOn))
 	for _, dep := range mcs.Spec.DependsOn {
 		rd := resolvedDependency{name: dep, key: client.ObjectKey{Name: dep}}
 
-		depMCS := new(kcmv1.MultiClusterService)
+		depMCS := new(kcmv2.MultiClusterService)
 		if getErr := r.Client.Get(ctx, rd.key, depMCS); getErr != nil {
 			rd.getErr = getErr
 			deps = append(deps, rd)
@@ -932,7 +933,7 @@ func (r *MultiClusterServiceReconciler) resolveDependencies(ctx context.Context,
 //
 // deps is mcs.Spec.DependsOn already resolved once per reconcile by resolveDependencies - see its
 // doc comment for why that must not be redone per target.
-func (r *MultiClusterServiceReconciler) okToReconcileServiceSet(ctx context.Context, cd *kcmv1.ClusterDeployment, deps []resolvedDependency, blocked *[]blockedCluster) (ok bool, err error) {
+func (r *MultiClusterServiceReconciler) okToReconcileServiceSet(ctx context.Context, cd *kcmv2.ClusterDeployment, deps []resolvedDependency, blocked *[]blockedCluster) (ok bool, err error) {
 	clusterRef := client.ObjectKey{Namespace: "mgmt", Name: "mgmt"}
 	clusterLabels := make(map[string]string)
 	// cd is nil only for the self-management (mothership) ServiceSet. A MultiClusterService
@@ -960,7 +961,7 @@ func (r *MultiClusterServiceReconciler) okToReconcileServiceSet(ctx context.Cont
 						Kind:       kcmv1.ClusterDeploymentKind,
 						Name:       cd.Name,
 						Namespace:  cd.Namespace,
-						APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+						APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 					},
 					msg: msg,
 				})

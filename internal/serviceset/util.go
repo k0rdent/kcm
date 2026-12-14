@@ -18,16 +18,13 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/Masterminds/semver/v3"
-	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	corev1 "k8s.io/api/core/v1"
-	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -51,7 +49,7 @@ func SelfManagementClusterReference() *corev1.ObjectReference {
 }
 
 // ObjectKey generates a unique key for a ServiceSet given the input and returns it.
-func ObjectKey(systemNamespace string, cd *kcmv1.ClusterDeployment, mcs *kcmv1.MultiClusterService) client.ObjectKey {
+func ObjectKey(systemNamespace string, cd *kcmv2.ClusterDeployment, mcs *kcmv2.MultiClusterService) client.ObjectKey {
 	// We'll use the following pattern to build ServiceSet name:
 	// <ClusterDeploymentName>-<MultiClusterServiceNameHash>
 	// this will guarantee that the ServiceSet produced by MultiClusterService
@@ -90,7 +88,7 @@ func ClusterReference(serviceSet *kcmv1.ServiceSet) *corev1.ObjectReference {
 		Kind:       kcmv1.ClusterDeploymentKind,
 		Name:       serviceSet.Spec.Cluster,
 		Namespace:  serviceSet.Namespace,
-		APIVersion: kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
+		APIVersion: kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String(),
 	}
 }
 
@@ -289,8 +287,8 @@ func FilterServiceDependencies(
 	ctx context.Context,
 	c client.Client,
 	systemNamespace string,
-	mcs *kcmv1.MultiClusterService,
-	cd *kcmv1.ClusterDeployment,
+	mcs *kcmv2.MultiClusterService,
+	cd *kcmv2.ClusterDeployment,
 	desiredServices []kcmv1.Service,
 ) ([]kcmv1.Service, error) {
 	// Map of services with their indexes.
@@ -459,7 +457,7 @@ func sortByDependency(services []kcmv1.Service) []kcmv1.Service {
 }
 
 // fetchServiceSet fetches the ServiceSet associated with the provided mcs and cd.
-func fetchServiceSet(ctx context.Context, c client.Client, systemNamespace string, mcs *kcmv1.MultiClusterService, cd *kcmv1.ClusterDeployment) (kcmv1.ServiceSet, error) {
+func fetchServiceSet(ctx context.Context, c client.Client, systemNamespace string, mcs *kcmv2.MultiClusterService, cd *kcmv2.ClusterDeployment) (kcmv1.ServiceSet, error) {
 	mcsName := ""
 	if mcs != nil {
 		mcsName = mcs.GetName()
@@ -856,8 +854,8 @@ func ResolveServicesToApply(
 	ctx context.Context,
 	c client.Client,
 	systemNamespace string,
-	mcs *kcmv1.MultiClusterService,
-	cd *kcmv1.ClusterDeployment,
+	mcs *kcmv2.MultiClusterService,
+	cd *kcmv2.ClusterDeployment,
 	desiredServices []kcmv1.Service,
 	serviceSet *kcmv1.ServiceSet,
 ) ([]kcmv1.ServiceWithValues, error) {
@@ -936,8 +934,8 @@ func desiredTemplateInUpgradePaths(
 
 type OperationRequisites struct {
 	ObjectKey       client.ObjectKey
-	MCS             *kcmv1.MultiClusterService
-	CD              *kcmv1.ClusterDeployment
+	MCS             *kcmv2.MultiClusterService
+	CD              *kcmv2.ClusterDeployment
 	SystemNamespace string
 }
 
@@ -1009,7 +1007,7 @@ func GetServiceSetWithOperation(
 
 	// Determine desired services and service spec from MCS or CD.
 	var desiredServices []kcmv1.Service
-	var serviceSpec kcmv1.ServiceSpec
+	var serviceSpec kcmv2.ServiceSpec
 	if operationReq.MCS != nil {
 		desiredServices = operationReq.MCS.Spec.ServiceSpec.Services
 		serviceSpec = operationReq.MCS.Spec.ServiceSpec
@@ -1019,10 +1017,7 @@ func GetServiceSetWithOperation(
 	}
 
 	// Resolve the provider that backs this ServiceSet.
-	providerSpec, err := StateManagementProviderConfigFromServiceSpec(serviceSpec)
-	if err != nil {
-		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to convert ServiceSpec to provider config: %w", err)
-	}
+	providerSpec := StateManagementProviderConfigFromServiceSpec(serviceSpec)
 	provider := new(kcmv1.StateManagementProvider)
 	if err := c.Get(ctx, client.ObjectKey{Name: providerSpec.Name}, provider); err != nil {
 		return nil, kcmv1.ServiceSetOperationNone, fmt.Errorf("failed to get StateManagementProvider %s: %w", providerSpec.Name, err)
@@ -1032,7 +1027,7 @@ func GetServiceSetWithOperation(
 	// Update by default, create if ServiceSet does not exist.
 	serviceSet := new(kcmv1.ServiceSet)
 	op := kcmv1.ServiceSetOperationUpdate
-	err = c.Get(ctx, operationReq.ObjectKey, serviceSet)
+	err := c.Get(ctx, operationReq.ObjectKey, serviceSet)
 	if apierrors.IsNotFound(err) {
 		l.V(1).Info("ServiceSet does not exist", "operation", kcmv1.ServiceSetOperationCreate)
 		serviceSet.SetName(operationReq.ObjectKey.Name)
@@ -1148,63 +1143,13 @@ func ServiceKey(namespace, name string) client.ObjectKey {
 	}
 }
 
-// StateManagementProviderConfigFromServiceSpec converts ServiceSpec to StateManagementProviderConfig.
-func StateManagementProviderConfigFromServiceSpec(serviceSpec kcmv1.ServiceSpec) (kcmv1.StateManagementProviderConfig, error) {
-	type config struct {
-		SyncMode             string                                       `json:"syncMode,omitempty"`
-		TemplateResourceRefs []addoncontrollerv1beta1.TemplateResourceRef `json:"templateResourceRefs,omitempty"`
-		PolicyRefs           []addoncontrollerv1beta1.PolicyRef           `json:"policyRefs,omitempty"`
-		DriftIgnore          []libsveltosv1beta1.PatchSelector            `json:"driftIgnore,omitempty"`
-		DriftExclusions      []libsveltosv1beta1.DriftExclusion           `json:"driftExclusions,omitempty"`
-		Priority             int32                                        `json:"priority,omitempty"`
-		StopOnConflict       bool                                         `json:"stopOnConflict,omitempty"`
-		ContinueOnError      bool                                         `json:"continueOnError,omitempty"`
-	}
-
-	providerConfig := kcmv1.StateManagementProviderConfig{
-		SelfManagement: serviceSpec.Provider.SelfManagement,
-	}
-
-	//nolint:staticcheck // SA1019: Deprecated but used for legacy support.
-	cfg := config{
-		SyncMode:             serviceSpec.SyncMode,
-		TemplateResourceRefs: serviceSpec.TemplateResourceRefs,
-		PolicyRefs:           serviceSpec.PolicyRefs,
-		DriftIgnore:          serviceSpec.DriftIgnore,
-		DriftExclusions:      serviceSpec.DriftExclusions,
-		Priority:             serviceSpec.Priority,
-		StopOnConflict:       serviceSpec.StopOnConflict,
-		ContinueOnError:      serviceSpec.ContinueOnError,
-	}
-
-	switch {
-	// if neither provider name nor config is set, we'll use the
-	// default provider and config defined in deprecated fields
-	case serviceSpec.Provider.Name == "" && serviceSpec.Provider.Config == nil:
+// StateManagementProviderConfigFromServiceSpec converts ServiceSpec to StateManagementProviderConfig:
+// a missing provider name means the default provider, the config is passed through as given.
+// The Sveltos-specific fields of a v1beta1 object land in that config by conversion.
+func StateManagementProviderConfigFromServiceSpec(serviceSpec kcmv2.ServiceSpec) kcmv1.StateManagementProviderConfig {
+	providerConfig := *serviceSpec.Provider.DeepCopy()
+	if providerConfig.Name == "" {
 		providerConfig.Name = kubeutil.DefaultStateManagementProvider
-		raw, err := json.Marshal(cfg)
-		if err != nil {
-			return kcmv1.StateManagementProviderConfig{}, fmt.Errorf("failed to marshal config: %w", err)
-		}
-		providerConfig.Config = &apiextv1.JSON{Raw: raw}
-
-	// if provider name is not set, but config is defined, we'll
-	// use the default provider name and defined configuration
-	case serviceSpec.Provider.Name == "" && serviceSpec.Provider.Config != nil:
-		providerConfig.Name = kubeutil.DefaultStateManagementProvider
-		providerConfig.Config = serviceSpec.Provider.Config.DeepCopy()
-
-	// if provider name is set, but config is not defined, we'll
-	// use the defined provider name and config falling back to default provider values
-	// no-op
-	case serviceSpec.Provider.Name != "" && serviceSpec.Provider.Config == nil:
-		providerConfig.Name = serviceSpec.Provider.Name
-
-	// if both provider name and config are set, we'll use the defined provider name and config
-	// no-op
-	case serviceSpec.Provider.Name != "" && serviceSpec.Provider.Config != nil:
-		providerConfig = serviceSpec.Provider
-		providerConfig.Config = serviceSpec.Provider.Config.DeepCopy()
 	}
-	return providerConfig, nil
+	return providerConfig
 }

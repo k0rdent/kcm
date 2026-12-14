@@ -26,7 +26,7 @@ import (
 	"k8s.io/client-go/rest"
 	fakerestmapper "k8s.io/client-go/restmapper"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func TestNewActor(t *testing.T) {
@@ -73,7 +73,7 @@ func TestActor_InitializeConfiguration(t *testing.T) {
 	mapper := fakerestmapper.NewDiscoveryRESTMapper(nil)
 	a := NewActor(&rest.Config{Host: "https://127.0.0.1:1"}, mapper)
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "cd1", Namespace: "ns1",
 	}
 
@@ -90,7 +90,7 @@ func TestActor_EnsureReleaseWithValues(t *testing.T) {
 	restMapper := fakerestmapper.NewDiscoveryRESTMapper(nil)
 	a := NewActor(&rest.Config{Host: "https://127.0.0.1:1"}, restMapper)
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "cd1", Namespace: "ns1",
 	}
 
