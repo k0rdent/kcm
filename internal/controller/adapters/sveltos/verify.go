@@ -1161,11 +1161,14 @@ func releasesAtDesired(
 		if got == nil || got.RepoURL != want.RepositoryURL {
 			continue
 		}
-		// Flux sources are identified by the URL alone; sveltos records no name for them.
-		if !isFluxSourceURL(want.RepositoryURL) && appliedNames[key] != want.ChartName {
+		// Flux sources are identified by the URL alone; sveltos records no name for
+		// them and deploys the Chart.yaml version, so the source revision Flux can
+		// append as build metadata is never observable.
+		flux := isFluxSourceURL(want.RepositoryURL)
+		if !flux && appliedNames[key] != want.ChartName {
 			continue
 		}
-		if want.ChartVersion != "" && !sameVersion(got.ChartVersion, want.ChartVersion) {
+		if want.ChartVersion != "" && !sameVersion(got.ChartVersion, want.ChartVersion, !flux) {
 			continue
 		}
 		result[key] = true
@@ -1193,14 +1196,14 @@ func isFluxSourceURL(url string) bool {
 		strings.HasPrefix(url, "bucket://")
 }
 
-func sameVersion(a, b string) bool {
+func sameVersion(a, b string, withMetadata bool) bool {
 	va, errA := semver.NewVersion(a)
 	vb, errB := semver.NewVersion(b)
 	if errA != nil || errB != nil {
 		return a == b
 	}
 	// Equal ignores build metadata, which can tell artifacts apart.
-	return va.Equal(vb) && va.Metadata() == vb.Metadata()
+	return va.Equal(vb) && (!withMetadata || va.Metadata() == vb.Metadata())
 }
 
 // clusterConfigCacheTTL bounds how long a found ClusterConfiguration

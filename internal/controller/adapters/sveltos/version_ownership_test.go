@@ -389,6 +389,15 @@ func Test_releasesAtDesired(t *testing.T) {
 		"flux chart deployed from the desired source": {
 			want: desired(fluxRepo, ""), deployed: clusterConfig(fluxRepo, "1.0.0"), appliedName: new(""), expected: true,
 		},
+		// Flux appends the source revision to the HelmChart artifact; sveltos deploys the Chart.yaml version.
+		"flux chart at the desired version carrying the source revision": {
+			want:     desired("gitrepository://kcm-system/svc/charts/svc", "1.2.3+abcdef123456"),
+			deployed: clusterConfig("gitrepository://kcm-system/svc/charts/svc", "1.2.3"), appliedName: new(""), expected: true,
+		},
+		"flux chart at an older version": {
+			want:     desired("gitrepository://kcm-system/svc/charts/svc", "1.2.3+abcdef123456"),
+			deployed: clusterConfig("gitrepository://kcm-system/svc/charts/svc", "1.2.2"), appliedName: new(""),
+		},
 		"flux chart still deployed from the previous source": {
 			want: desired(fluxRepo, ""), deployed: clusterConfig("ocirepository://kcm-system/svc-0-9-0/charts/svc", "0.9.0"),
 		},
