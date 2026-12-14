@@ -174,6 +174,9 @@ func Test_verifyServiceStates_NoRules(t *testing.T) {
 			got := serviceSet.Status.Services[0]
 			assert.Equal(t, tc.wantVersion, got.Version)
 			assert.Equal(t, kcmv1.ServiceStateDeployed, got.State, "the fallback must not change the sveltos-reported state")
+			if tc.wantVersion != "1.0.0" {
+				assert.NotEmpty(t, got.LastDeployedHash, "the hash must be stamped with the version")
+			}
 		})
 	}
 }
@@ -267,11 +270,16 @@ func Test_mirrorSpecVersionsForDeployedHelm(t *testing.T) {
 
 			atDesired := map[client.ObjectKey]bool{{Namespace: "ns", Name: "svc"}: !tc.notDesired}
 
-			changed := mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired)
+			hashes := map[client.ObjectKey]string{{Namespace: "ns", Name: "svc"}: "h2"}
+
+			changed := mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired, hashes)
 			assert.Equal(t, tc.wantChanged, changed)
 
-			got := serviceSet.Status.Services[0].Version
-			assert.Equal(t, tc.wantVersion, got)
+			got := serviceSet.Status.Services[0]
+			assert.Equal(t, tc.wantVersion, got.Version)
+			if tc.wantChanged {
+				assert.Equal(t, "h2", got.LastDeployedHash, "the hash must describe the stamped release")
+			}
 		})
 	}
 }
@@ -291,7 +299,7 @@ func Test_mirrorSpecVersionsForDeployedHelm_UnknownService(t *testing.T) {
 
 	changed := mirrorSpecVersionsForDeployedHelm(serviceSet, map[client.ObjectKey]string{
 		{Namespace: "ns", Name: "some-other-svc"}: "2.0.0",
-	}, map[client.ObjectKey]bool{{Namespace: "ns", Name: "some-other-svc"}: true})
+	}, map[client.ObjectKey]bool{{Namespace: "ns", Name: "some-other-svc"}: true}, nil)
 
 	assert.False(t, changed)
 	assert.Equal(t, "1.0.0", serviceSet.Status.Services[0].Version)
@@ -358,14 +366,25 @@ func Test_releasesAtDesired(t *testing.T) {
 		want        addoncontrollerv1beta1.HelmChart
 		deployed    *addoncontrollerv1beta1.ClusterConfiguration
 		appliedName *string
-		// storedOptions are the CRD defaults the stored chart carries.
-		storedOptions *addoncontrollerv1beta1.HelmOptions
-		expected      bool
+		// wantOptions are the options the built chart carries; storedOptions
+		// those on the stored chart, with the CRD defaults filled in.
+		wantOptions, storedOptions *addoncontrollerv1beta1.HelmOptions
+		expected                   bool
 	}{
 		"stored chart carries CRD-defaulted options": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
-			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Atomic: true},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{Atomic: true, UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
 			expected:      true,
+		},
+		"stored chart still carries the previous options": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Atomic: true},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+		},
+		"stored chart still carries options the spec dropped": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
 		},
 		"other chart at the same repository and version still applied": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), appliedName: new("repo/other"),
@@ -414,6 +433,7 @@ func Test_releasesAtDesired(t *testing.T) {
 			if tc.appliedName != nil {
 				applied = *tc.appliedName
 			}
+			tc.want.Options = tc.wantOptions
 			stored := tc.want
 			stored.Options = tc.storedOptions
 			summary := &addoncontrollerv1beta1.ClusterSummary{

@@ -18,8 +18,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -1176,16 +1178,54 @@ func releasesAtDesired(
 	return result
 }
 
-// sameRelease compares what is deployed, leaving out the option blocks the CRD
-// defaults: the stored chart has them filled in, the freshly built one does not.
-func sameRelease(a, b addoncontrollerv1beta1.HelmChart) bool {
-	for _, c := range []*addoncontrollerv1beta1.HelmChart{&a, &b} {
-		c.Options = nil
-		c.RegistryCredentialsConfig = nil
-		c.SignatureVerification = nil
-		c.ProvenanceVerification = nil
+// sameRelease compares the stored chart with the built one. The server fills
+// the Options block with CRD defaults, so there only the settings the built
+// chart serializes are compared.
+func sameRelease(stored, want addoncontrollerv1beta1.HelmChart) bool {
+	if (stored.Options == nil) != (want.Options == nil) {
+		return false
 	}
-	return equality.Semantic.DeepEqual(a, b)
+	if want.Options != nil && !jsonSubset(want.Options, stored.Options) {
+		return false
+	}
+	stored.Options, want.Options = nil, nil
+	return equality.Semantic.DeepEqual(stored, want)
+}
+
+// jsonSubset reports whether every field want serializes has the same value in
+// got. Fields omitted as empty are the server's to default.
+func jsonSubset(want, got any) bool {
+	w, errW := jsonMap(want)
+	g, errG := jsonMap(got)
+	return errW == nil && errG == nil && mapSubset(w, g)
+}
+
+func jsonMap(v any) (map[string]any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	return m, json.Unmarshal(b, &m)
+}
+
+func mapSubset(want, got map[string]any) bool {
+	for k, wv := range want {
+		gv, ok := got[k]
+		if !ok {
+			return false
+		}
+		if wm, ok := wv.(map[string]any); ok {
+			if gm, ok := gv.(map[string]any); ok && mapSubset(wm, gm) {
+				continue
+			}
+			return false
+		}
+		if !reflect.DeepEqual(wv, gv) {
+			return false
+		}
+	}
+	return true
 }
 
 // isFluxSourceURL mirrors sveltos's isReferencingFluxSource.
