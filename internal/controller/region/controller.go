@@ -42,6 +42,7 @@ import (
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	"github.com/K0rdent/kcm/internal/controller/components"
+	"github.com/K0rdent/kcm/internal/helm"
 	"github.com/K0rdent/kcm/internal/record"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	labelsutil "github.com/K0rdent/kcm/internal/util/labels"
@@ -67,6 +68,8 @@ type Reconciler struct {
 	IsDisabledValidationWH              bool // is webhook disabled set via the controller flags
 	EnableInPlaceUpdates                bool // passed to the components
 	EnableInPlaceVersionWithDeleteFirst bool // passed to the components
+
+	HelmDisableWait helm.DisableWait // passed to the components
 
 	skipCertManagerInstalledCheck bool
 }
@@ -182,6 +185,7 @@ func (r *Reconciler) update(ctx context.Context, rgnlClient client.Client, restC
 
 	opts := components.ReconcileComponentsOpts{
 		DefaultHelmTimeout:                  r.DefaultHelmTimeout,
+		DisableWait:                         r.HelmDisableWait,
 		Namespace:                           r.SystemNamespace,
 		GlobalRegistry:                      r.GlobalRegistry,
 		RegistryCertSecretName:              r.RegistryCertSecretName,

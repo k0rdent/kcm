@@ -69,6 +69,7 @@ type ReleaseReconciler struct {
 	DefaultRegistryConfig helm.DefaultRegistryConfig
 
 	DefaultHelmTimeout time.Duration
+	HelmDisableWait    helm.DisableWait
 
 	CreateManagement bool
 	CreateRelease    bool
@@ -365,6 +366,7 @@ func (r *ReleaseReconciler) reconcileKCMTemplates(ctx context.Context, releaseNa
 		},
 		OwnerReference: ownerRef,
 		Timeout:        r.DefaultHelmTimeout,
+		DisableWait:    &r.HelmDisableWait,
 	}
 
 	if initialInstall {

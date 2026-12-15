@@ -1,0 +1,92 @@
+suite: Manager deployment args rendering
+templates:
+  - templates/deployment.yaml
+
+tests:
+  - it: "defaults -> Helm's wait stays on, on install and upgrade"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-install-disable-wait=false
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-upgrade-disable-wait=false
+
+  - it: "wait turned off -> the true values reach the manager args"
+    set:
+      controller.helm.install.disableWait: true
+      controller.helm.upgrade.disableWait: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-install-disable-wait=true
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-upgrade-disable-wait=true
+
+  - it: "install and upgrade are set independently"
+    set:
+      controller.helm.upgrade.disableWait: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-install-disable-wait=false
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-upgrade-disable-wait=true
+
+  - it: "a non-boolean value -> rejected by the values schema"
+    set:
+      controller.helm.install.disableWait: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "/controller/helm/install/disableWait': got string, want boolean"
+
+  - it: "no controller.helm in the values (as with --reuse-values from an older release) -> the defaults apply"
+    set:
+      controller.helm: null
+      controller.defaultHelmTimeout: 15m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-install-disable-wait=false
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --helm-upgrade-disable-wait=false
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --default-helm-timeout=15m
+
+  - it: "defaults -> no Helm timeout, Flux's default applies"
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[*]
+          pattern: ^--default-helm-timeout=
+
+  - it: "helm.defaultTimeout set -> it reaches the manager args"
+    set:
+      controller.helm.defaultTimeout: 15m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --default-helm-timeout=15m
+
+  - it: "only the deprecated defaultHelmTimeout set -> still honoured"
+    set:
+      controller.defaultHelmTimeout: 15m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --default-helm-timeout=15m
+
+  - it: "both set -> helm.defaultTimeout wins"
+    set:
+      controller.helm.defaultTimeout: 20m
+      controller.defaultHelmTimeout: 15m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --default-helm-timeout=20m
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --default-helm-timeout=15m

@@ -48,6 +48,7 @@ const (
 	// HelmChartReadyCondition indicates the corresponding HelmChart is valid and ready.
 	HelmChartReadyCondition = "HelmChartReady"
 	// HelmReleaseReadyCondition indicates the corresponding HelmRelease is ready and fully reconciled.
+	// Unless Helm's wait is enabled for the HelmRelease, this does not cover the readiness of the resources it installed.
 	HelmReleaseReadyCondition = "HelmReleaseReady"
 	// CAPIClusterSummaryCondition aggregates all the important conditions from the Cluster object.
 	CAPIClusterSummaryCondition = "CAPIClusterSummary"
