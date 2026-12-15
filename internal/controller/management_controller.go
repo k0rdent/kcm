@@ -57,6 +57,7 @@ import (
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	"github.com/K0rdent/kcm/internal/config"
 	"github.com/K0rdent/kcm/internal/controller/components"
+	"github.com/K0rdent/kcm/internal/helm"
 	"github.com/K0rdent/kcm/internal/record"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	labelsutil "github.com/K0rdent/kcm/internal/util/labels"
@@ -82,6 +83,8 @@ type ManagementReconciler struct {
 	DefaultHelmTimeout      time.Duration
 	CAPIClusterPollInterval time.Duration // forwarded to the [ClusterDeploymentReconciler]
 	defaultRequeueTime      time.Duration
+
+	HelmDisableWait helm.DisableWait // passed to the components and the [ClusterDeploymentReconciler]
 
 	CreateAccessManagement              bool
 	IsDisabledValidationWH              bool // is webhook disabled set via the controller flags
@@ -196,6 +199,7 @@ func (r *ManagementReconciler) update(ctx context.Context, management *kcmv1.Man
 
 	opts := components.ReconcileComponentsOpts{
 		DefaultHelmTimeout:                  r.DefaultHelmTimeout,
+		DisableWait:                         r.HelmDisableWait,
 		Namespace:                           r.SystemNamespace,
 		GlobalRegistry:                      r.GlobalRegistry,
 		RegistryCertSecretName:              r.RegistryCertSecretName,
@@ -343,6 +347,7 @@ func (r *ManagementReconciler) startDependentControllers(ctx context.Context, ma
 		CldRegistryCredSecretName: cldCredSecret,
 		DefaultHelmTimeout:        r.DefaultHelmTimeout,
 		CAPIClusterPollInterval:   r.CAPIClusterPollInterval,
+		HelmDisableWait:           r.HelmDisableWait,
 	}).SetupWithManager(r.Manager); err != nil {
 		return false, fmt.Errorf("failed to setup controller for ClusterDeployment: %w", err)
 	}

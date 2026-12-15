@@ -20,10 +20,101 @@ import (
 	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
 	fluxmeta "github.com/fluxcd/pkg/apis/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	"github.com/K0rdent/kcm/internal/helm"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
+	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
+
+func Test_getHelmReleaseReconcileOpts_disableWait(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		installDisableWait bool
+		upgradeDisableWait bool
+	}{
+		"wait on install and upgrade (the default)": {},
+		"no wait on install and upgrade":            {installDisableWait: true, upgradeDisableWait: true},
+		"no wait on install only":                   {installDisableWait: true},
+		"no wait on upgrade only":                   {upgradeDisableWait: true},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &ClusterDeploymentReconciler{
+				HelmDisableWait: helm.DisableWait{Install: tc.installDisableWait, Upgrade: tc.upgradeDisableWait},
+			}
+			scope := &clusterScope{cd: &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns"}}
+
+			opts, err := r.getHelmReleaseReconcileOpts(&kcmv1.ClusterTemplate{}, scope)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			// always set, also when false: nil would leave a value an earlier setting wrote
+			want := helm.DisableWait{Install: tc.installDisableWait, Upgrade: tc.upgradeDisableWait}
+			if opts.DisableWait == nil || *opts.DisableWait != want {
+				t.Errorf("DisableWait = %+v, want %+v", opts.DisableWait, want)
+			}
+			// the rest of spec.install and spec.upgrade stays Flux's
+			if opts.Install != nil || opts.Upgrade != nil {
+				t.Errorf("Install = %+v, Upgrade = %+v, want both nil", opts.Install, opts.Upgrade)
+			}
+		})
+	}
+}
+
+// the default leaves a HelmRelease's spec as it was, and turning the option off clears it where it was on
+func Test_getHelmReleaseReconcileOpts_disableWaitStored(t *testing.T) {
+	t.Parallel()
+
+	testCtx := t.Context()
+	c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
+	scope := &clusterScope{cd: &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns"}}
+
+	steps := []struct {
+		name        string
+		disableWait bool
+		wantNil     bool
+	}{
+		{name: "default on a new HelmRelease", disableWait: false, wantNil: true},
+		{name: "option turned on", disableWait: true},
+		{name: "option turned off again", disableWait: false},
+	}
+
+	for _, step := range steps {
+		r := &ClusterDeploymentReconciler{HelmDisableWait: helm.DisableWait{Install: step.disableWait, Upgrade: step.disableWait}}
+		opts, err := r.getHelmReleaseReconcileOpts(&kcmv1.ClusterTemplate{}, scope)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", step.name, err)
+		}
+		if _, _, err := helm.ReconcileHelmRelease(testCtx, c, "cd", "ns", opts); err != nil {
+			t.Fatalf("%s: reconcile HelmRelease: %v", step.name, err)
+		}
+
+		hr := &helmcontrollerv2.HelmRelease{}
+		if err := c.Get(testCtx, client.ObjectKey{Namespace: "ns", Name: "cd"}, hr); err != nil {
+			t.Fatalf("%s: get HelmRelease: %v", step.name, err)
+		}
+		if step.wantNil {
+			if hr.Spec.Install != nil || hr.Spec.Upgrade != nil {
+				t.Errorf("%s: stored install = %+v, upgrade = %+v, want both unset", step.name, hr.Spec.Install, hr.Spec.Upgrade)
+			}
+			continue
+		}
+		if hr.Spec.Install == nil || hr.Spec.Install.DisableWait != step.disableWait {
+			t.Errorf("%s: stored install = %+v, want disableWait %t", step.name, hr.Spec.Install, step.disableWait)
+		}
+		if hr.Spec.Upgrade == nil || hr.Spec.Upgrade.DisableWait != step.disableWait {
+			t.Errorf("%s: stored upgrade = %+v, want disableWait %t", step.name, hr.Spec.Upgrade, step.disableWait)
+		}
+	}
+}
 
 func Test_helmReleaseReadyCondition(t *testing.T) {
 	t.Parallel()

@@ -75,6 +75,8 @@ type ReconcileComponentsOpts struct {
 
 	// DefaultHelmTimeout is the timeout duration for Helm install or upgrade operations.
 	DefaultHelmTimeout time.Duration
+	// DisableWait turns off Helm's wait for resources to be ready on install and upgrade of every component.
+	DisableWait helm.DisableWait
 
 	// CreateNamespace tells the Helm install action to create the namespace if it does not exist yet.
 	CreateNamespace bool
@@ -410,6 +412,7 @@ func getHelmReleaseReconcileOpts(
 		TargetNamespace: comp.targetNamespace,
 		Install:         comp.installSettings,
 		Upgrade:         comp.upgradeSettings,
+		DisableWait:     &opts.DisableWait,
 		Timeout:         opts.DefaultHelmTimeout,
 	}
 

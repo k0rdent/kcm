@@ -64,6 +64,7 @@ import (
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	"github.com/K0rdent/kcm/internal/controller/rbac"
+	"github.com/K0rdent/kcm/internal/helm"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
@@ -340,6 +341,7 @@ func (tc *cldTestCase) newTestClusterDeploymentReconciler() *ClusterDeploymentRe
 		RegistryCertSecretName: tc.registryCertSecretName,
 
 		IsDisabledValidationWH: tc.isDisabledValidationWH,
+		HelmDisableWait:        helm.DisableWait{Install: true, Upgrade: true},
 
 		DefaultHelmTimeout: 20 * time.Minute,
 		defaultRequeueTime: 10 * time.Second,
@@ -713,6 +715,8 @@ func (tc *cldTestCase) testClusterDeploymentReconciliation(reconciler *ClusterDe
 				HaveField("Kind", "ClusterDeployment"),
 				HaveField("Name", cld.Name),
 			)))
+			g.Expect(hr.Spec.Install).To(HaveField("DisableWait", reconciler.HelmDisableWait.Install))
+			g.Expect(hr.Spec.Upgrade).To(HaveField("DisableWait", reconciler.HelmDisableWait.Upgrade))
 
 			err := json.Unmarshal(hr.Spec.Values.Raw, &actualValues)
 			g.Expect(err).NotTo(HaveOccurred())

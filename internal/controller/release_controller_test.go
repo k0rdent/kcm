@@ -210,6 +210,7 @@ func newTestReleaseReconciler(tc releaseTestCase) *ReleaseReconciler {
 		DefaultRegistryConfig: defaultRegistryConfig,
 
 		DefaultHelmTimeout: 20 * time.Minute,
+		HelmDisableWait:    helm.DisableWait{Install: true, Upgrade: true},
 
 		CreateRelease:    tc.createRelease,
 		CreateManagement: tc.createManagement,
@@ -371,7 +372,7 @@ func testReleaseInitialReconciliation(reconciler *ReleaseReconciler, tc releaseT
 	}
 
 	if tc.createTemplates {
-		validateKCMTemplatesComponents(reconciler.DefaultHelmTimeout)
+		validateKCMTemplatesComponents(reconciler.DefaultHelmTimeout, reconciler.HelmDisableWait)
 	}
 
 	if tc.createManagement {
@@ -398,7 +399,7 @@ func testReleaseNextReconciliation(reconciler *ReleaseReconciler, tc releaseTest
 	var templatesCreatedCondMessage string
 
 	if tc.createTemplates {
-		validateKCMTemplatesComponents(reconciler.DefaultHelmTimeout)
+		validateKCMTemplatesComponents(reconciler.DefaultHelmTimeout, reconciler.HelmDisableWait)
 		templatesCreatedCondMessage = "All templates have been created"
 	} else {
 		By("Should set TemplatesCreatedCondition to True since templates creation is disabled")
@@ -423,7 +424,7 @@ func validateHelmRepositoryIsNotCreated() {
 }
 
 // validateKCMTemplatesComponents asserts that the KCM Templates HelmChart and HelmRelease are created and configured correctly
-func validateKCMTemplatesComponents(defaultHelmTimeout time.Duration) {
+func validateKCMTemplatesComponents(defaultHelmTimeout time.Duration, disableWait helm.DisableWait) {
 	By("Should create or update KCM Templates HelmChart")
 	helmChart := &sourcev1.HelmChart{}
 	err := k8sClient.Get(ctx, types.NamespacedName{Name: kcmTemplatesChartName, Namespace: systemNamespace}, helmChart)
@@ -443,6 +444,8 @@ func validateKCMTemplatesComponents(defaultHelmTimeout time.Duration) {
 	Expect(hr.Spec.ChartRef.Name).To(Equal(kcmTemplatesChartName))
 	Expect(hr.Spec.ChartRef.Namespace).To(Equal(systemNamespace))
 	Expect(hr.Spec.Timeout).To(Equal(&metav1.Duration{Duration: defaultHelmTimeout}))
+	Expect(hr.Spec.Install).To(HaveField("DisableWait", disableWait.Install))
+	Expect(hr.Spec.Upgrade).To(HaveField("DisableWait", disableWait.Upgrade))
 
 	var (
 		val       = hr.Spec.Values

@@ -70,7 +70,7 @@
           }
         },
         "defaultHelmTimeout": {
-          "description": "Specifies the timeout duration for Helm install or upgrade operations. If unset, Flux’s default value will be used",
+          "description": "Deprecated, use helm.defaultTimeout instead. Applied only when helm.defaultTimeout is unset",
           "type": "string"
         },
         "enableInPlaceUpdates": {
@@ -94,6 +94,34 @@
         },
         "globalRegistry": {
           "type": "string"
+        },
+        "helm": {
+          "description": "Settings of every HelmRelease the controller creates (components and providers, templates, ClusterDeployments)",
+          "type": "object",
+          "properties": {
+            "defaultTimeout": {
+              "description": "Specifies the timeout duration for Helm install or upgrade operations. If unset, Flux’s default value will be used. With disableWait, Helm does not wait for the resources to be ready within it",
+              "type": "string"
+            },
+            "install": {
+              "type": "object",
+              "properties": {
+                "disableWait": {
+                  "description": "Disables Helm's wait for resources to be ready on install (the HelmRelease's spec.install.disableWait). A release is then Ready once Helm has applied it, so the releases that depend on it start at once",
+                  "type": "boolean"
+                }
+              }
+            },
+            "upgrade": {
+              "type": "object",
+              "properties": {
+                "disableWait": {
+                  "description": "Disables Helm's wait for resources to be ready on upgrade (the HelmRelease's spec.upgrade.disableWait). A release is then Ready once Helm has applied it, so the releases that depend on it start at once",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
         },
         "imagePullSecret": {
           "description": "Name of a Secret containing dockerconfigjson used to pull images from the registry.",

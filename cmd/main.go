@@ -73,6 +73,7 @@ type config struct {
 	enableInPlaceVersionWithDeleteFirst bool
 	createManagement                    bool
 	fluxEnabled                         bool
+	helmDisableWait                     helm.DisableWait
 }
 
 var (
@@ -113,6 +114,8 @@ func main() {
 		capiClusterPollInterval             time.Duration
 		maxConcurrentReconciles             int
 		fluxEnabled                         bool
+		helmInstallDisableWait              bool
+		helmUpgradeDisableWait              bool
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
@@ -156,6 +159,10 @@ func main() {
 	flag.BoolVar(&enableInPlaceVersionWithDeleteFirst, "enable-in-place-version-with-delete-first", false,
 		"Enable k0smotron in-place version updates combined with the delete-first strategy (experimental), passed as global.enableInPlaceVersionWithDeleteFirst value to the providers")
 	flag.DurationVar(&defaultHelmTimeout, "default-helm-timeout", 0, "Specifies the timeout duration for Helm install or upgrade operations. If unset, Flux’s default value will be used")
+	flag.BoolVar(&helmInstallDisableWait, "helm-install-disable-wait", false,
+		"Disable Helm's wait for resources to be ready on install of every HelmRelease the controller creates (spec.install.disableWait)")
+	flag.BoolVar(&helmUpgradeDisableWait, "helm-upgrade-disable-wait", false,
+		"Disable Helm's wait for resources to be ready on upgrade of every HelmRelease the controller creates (spec.upgrade.disableWait)")
 	flag.DurationVar(&capiClusterPollInterval, "capi-cluster-poll-interval", time.Minute, "Polling interval for the periodic CAPI Cluster status check used by the ClusterDeployment controller. Set to 0 to disable the poller.")
 	flag.IntVar(&maxConcurrentReconciles, "max-concurrent-reconciles", 10, "Specifies the maximum number of concurrent reconciles that will be run for each controller.")
 	flag.BoolVar(&fluxEnabled, "flux-enabled", true, "The flag that indicates whether Flux integration is enabled")
@@ -291,6 +298,7 @@ func main() {
 		defaultHelmTimeout:                  defaultHelmTimeout,
 		capiClusterPollInterval:             capiClusterPollInterval,
 		fluxEnabled:                         fluxEnabled,
+		helmDisableWait:                     helm.DisableWait{Install: helmInstallDisableWait, Upgrade: helmUpgradeDisableWait},
 	}
 	if err := setupControllers(mgr, systemNamespace, cfg); err != nil {
 		setupLog.Error(err, "failed to setup controllers")
@@ -379,6 +387,7 @@ func setupControllers(mgr ctrl.Manager, currentNamespace string, cfg config) err
 		RegistryCredentialsSecretName:       cfg.registryCredentialsSecretName,
 		DefaultHelmTimeout:                  cfg.defaultHelmTimeout,
 		CAPIClusterPollInterval:             cfg.capiClusterPollInterval,
+		HelmDisableWait:                     cfg.helmDisableWait,
 		EnableInPlaceUpdates:                cfg.enableInPlaceUpdates,
 		EnableInPlaceVersionWithDeleteFirst: cfg.enableInPlaceVersionWithDeleteFirst,
 	}).SetupWithManager(mgr); err != nil {
@@ -393,6 +402,7 @@ func setupControllers(mgr ctrl.Manager, currentNamespace string, cfg config) err
 		RegistryCertSecretName:              cfg.registryCertSecretName,
 		ImagePullSecretName:                 cfg.imagePullSecretName,
 		DefaultHelmTimeout:                  cfg.defaultHelmTimeout,
+		HelmDisableWait:                     cfg.helmDisableWait,
 		EnableInPlaceUpdates:                cfg.enableInPlaceUpdates,
 		EnableInPlaceVersionWithDeleteFirst: cfg.enableInPlaceVersionWithDeleteFirst,
 	}).SetupWithManager(mgr); err != nil {
@@ -440,6 +450,7 @@ func setupControllers(mgr ctrl.Manager, currentNamespace string, cfg config) err
 			Insecure:              cfg.insecureRegistry,
 		},
 		DefaultHelmTimeout: cfg.defaultHelmTimeout,
+		HelmDisableWait:    cfg.helmDisableWait,
 		FluxEnabled:        cfg.fluxEnabled,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Release")

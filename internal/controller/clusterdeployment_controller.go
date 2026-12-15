@@ -123,6 +123,8 @@ type ClusterDeploymentReconciler struct {
 	defaultRequeueTime      time.Duration
 
 	IsDisabledValidationWH bool // is webhook disabled set via the controller flags
+
+	HelmDisableWait helm.DisableWait // set as the HelmRelease's spec.install and spec.upgrade disableWait
 }
 
 type (
@@ -851,6 +853,8 @@ func (r *ClusterDeploymentReconciler) getHelmReleaseReconcileOpts(
 		},
 		ChartRef: clusterTpl.Status.ChartRef,
 		Timeout:  r.DefaultHelmTimeout,
+		// always set, so that turning a setting off clears it from HelmReleases that have it
+		DisableWait: &r.HelmDisableWait,
 	}
 
 	if clusterTpl.Spec.Helm.ChartSpec != nil {

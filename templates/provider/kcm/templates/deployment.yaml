@@ -67,9 +67,13 @@ spec:
         {{- if .Values.controller.enableInPlaceVersionWithDeleteFirst }}
         - --enable-in-place-version-with-delete-first={{ .Values.controller.enableInPlaceVersionWithDeleteFirst }}
         {{- end }}
-        {{- if .Values.controller.defaultHelmTimeout }}
-        - --default-helm-timeout={{ .Values.controller.defaultHelmTimeout }}
+        {{- /* controller.defaultHelmTimeout is the deprecated name of controller.helm.defaultTimeout; dig keeps a values tree without controller.helm (e.g. --reuse-values) rendering */}}
+        {{- $helmTimeout := dig "helm" "defaultTimeout" "" .Values.controller | default .Values.controller.defaultHelmTimeout }}
+        {{- if $helmTimeout }}
+        - --default-helm-timeout={{ $helmTimeout }}
         {{- end }}
+        - --helm-install-disable-wait={{ dig "helm" "install" "disableWait" false .Values.controller }}
+        - --helm-upgrade-disable-wait={{ dig "helm" "upgrade" "disableWait" false .Values.controller }}
         {{- if .Values.controller.capiClusterPollInterval }}
         - --capi-cluster-poll-interval={{ .Values.controller.capiClusterPollInterval }}
         {{- end }}

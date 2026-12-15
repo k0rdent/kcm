@@ -41,13 +41,23 @@ type ReconcileHelmReleaseOpts struct {
 	ReconcileInterval *time.Duration
 	Install           *helmcontrollerv2.Install
 	Upgrade           *helmcontrollerv2.Upgrade
-	KubeConfigRef     *fluxmeta.SecretKeyReference
-	Labels            map[string]string
+	// DisableWait, if set, sets only spec.install.disableWait and spec.upgrade.disableWait, after Install and
+	// Upgrade are applied. A false value is written only where spec.install or spec.upgrade already exists, so a
+	// HelmRelease that never had the option keeps its spec as it is.
+	DisableWait   *DisableWait
+	KubeConfigRef *fluxmeta.SecretKeyReference
+	Labels        map[string]string
 
 	ReleaseName     string
 	TargetNamespace string
 	DependsOn       []helmcontrollerv2.DependencyReference
 	Timeout         time.Duration
+}
+
+// DisableWait holds the values for a HelmRelease's spec.install.disableWait and spec.upgrade.disableWait.
+type DisableWait struct {
+	Install bool
+	Upgrade bool
 }
 
 func ReconcileHelmRelease(ctx context.Context,
@@ -101,6 +111,20 @@ func ReconcileHelmRelease(ctx context.Context,
 		}
 		if opts.Upgrade != nil {
 			hr.Spec.Upgrade = opts.Upgrade
+		}
+		if opts.DisableWait != nil {
+			if opts.DisableWait.Install || hr.Spec.Install != nil {
+				if hr.Spec.Install == nil {
+					hr.Spec.Install = &helmcontrollerv2.Install{}
+				}
+				hr.Spec.Install.DisableWait = opts.DisableWait.Install
+			}
+			if opts.DisableWait.Upgrade || hr.Spec.Upgrade != nil {
+				if hr.Spec.Upgrade == nil {
+					hr.Spec.Upgrade = &helmcontrollerv2.Upgrade{}
+				}
+				hr.Spec.Upgrade.DisableWait = opts.DisableWait.Upgrade
+			}
 		}
 		if opts.KubeConfigRef != nil {
 			hr.Spec.KubeConfig = &fluxmeta.KubeConfigReference{

@@ -16,6 +16,7 @@ package helm
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -161,6 +162,74 @@ func TestReconcileHelmRelease(t *testing.T) {
 			t.Errorf("managed label not set: %+v", hr.Labels)
 		}
 	})
+}
+
+func TestReconcileHelmRelease_DisableWait(t *testing.T) {
+	retries := &helmcontrollerv2.InstallRemediation{Retries: 3}
+	upgradeRetries := &helmcontrollerv2.UpgradeRemediation{Retries: 3}
+
+	tests := map[string]struct {
+		existingInstall *helmcontrollerv2.Install
+		existingUpgrade *helmcontrollerv2.Upgrade
+		disableWait     *DisableWait
+		wantInstall     *helmcontrollerv2.Install
+		wantUpgrade     *helmcontrollerv2.Upgrade
+	}{
+		"not set -> spec untouched": {
+			existingInstall: &helmcontrollerv2.Install{DisableWait: true},
+			wantInstall:     &helmcontrollerv2.Install{DisableWait: true},
+		},
+		"false on a HelmRelease without install or upgrade -> both stay unset": {
+			disableWait: &DisableWait{},
+		},
+		"true on a HelmRelease without install or upgrade -> both set": {
+			disableWait: &DisableWait{Install: true, Upgrade: true},
+			wantInstall: &helmcontrollerv2.Install{DisableWait: true},
+			wantUpgrade: &helmcontrollerv2.Upgrade{DisableWait: true},
+		},
+		"install only -> upgrade stays unset": {
+			disableWait: &DisableWait{Install: true},
+			wantInstall: &helmcontrollerv2.Install{DisableWait: true},
+		},
+		"false where it was true -> cleared": {
+			existingInstall: &helmcontrollerv2.Install{DisableWait: true},
+			existingUpgrade: &helmcontrollerv2.Upgrade{DisableWait: true},
+			disableWait:     &DisableWait{},
+			wantInstall:     &helmcontrollerv2.Install{},
+			wantUpgrade:     &helmcontrollerv2.Upgrade{},
+		},
+		"true -> other install and upgrade settings kept": {
+			existingInstall: &helmcontrollerv2.Install{Remediation: retries},
+			existingUpgrade: &helmcontrollerv2.Upgrade{Remediation: upgradeRetries},
+			disableWait:     &DisableWait{Install: true, Upgrade: true},
+			wantInstall:     &helmcontrollerv2.Install{Remediation: retries, DisableWait: true},
+			wantUpgrade:     &helmcontrollerv2.Upgrade{Remediation: upgradeRetries, DisableWait: true},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			existing := &helmcontrollerv2.HelmRelease{Name: "release", Namespace: "ns1"}
+			existing.Spec.Install = tc.existingInstall
+			existing.Spec.Upgrade = tc.existingUpgrade
+			c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(existing).Build()
+
+			if _, _, err := ReconcileHelmRelease(context.Background(), c, "release", "ns1", ReconcileHelmReleaseOpts{DisableWait: tc.disableWait}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			hr := &helmcontrollerv2.HelmRelease{}
+			if err := c.Get(context.Background(), client.ObjectKey{Namespace: "ns1", Name: "release"}, hr); err != nil {
+				t.Fatalf("get HelmRelease: %v", err)
+			}
+			if !reflect.DeepEqual(hr.Spec.Install, tc.wantInstall) {
+				t.Errorf("install = %+v, want %+v", hr.Spec.Install, tc.wantInstall)
+			}
+			if !reflect.DeepEqual(hr.Spec.Upgrade, tc.wantUpgrade) {
+				t.Errorf("upgrade = %+v, want %+v", hr.Spec.Upgrade, tc.wantUpgrade)
+			}
+		})
+	}
 }
 
 func TestDeleteHelmRelease(t *testing.T) {
