@@ -1139,7 +1139,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 
 		It("should set the controller owner reference on the Profile when no region is in play", func() {
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)
+				Expect(err).To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1157,7 +1158,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)
+				Expect(err).To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(HaveLen(1))
@@ -1172,7 +1174,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)
+				Expect(err).To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1184,7 +1187,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)
+				Expect(err).To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(BeEmpty())

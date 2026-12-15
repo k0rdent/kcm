@@ -366,25 +366,35 @@ func Test_releasesAtDesired(t *testing.T) {
 		want        addoncontrollerv1beta1.HelmChart
 		deployed    *addoncontrollerv1beta1.ClusterConfiguration
 		appliedName *string
-		// wantOptions are the options the built chart carries; storedOptions
-		// those on the stored chart, with the CRD defaults filled in.
+		// wantOptions are the options on the Profile chart; storedOptions those
+		// on the ClusterSummary chart.
 		wantOptions, storedOptions *addoncontrollerv1beta1.HelmOptions
 		expected                   bool
 	}{
-		"stored chart carries CRD-defaulted options": {
+		"same options on both charts": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
-			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Atomic: true},
-			storedOptions: &addoncontrollerv1beta1.HelmOptions{Atomic: true, UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Atomic: true, Labels: map[string]string{"a": "b"}},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{Atomic: true, Labels: map[string]string{"a": "b"}},
 			expected:      true,
 		},
 		"stored chart still carries the previous options": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
 			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Atomic: true},
-			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{},
+		},
+		"stored chart still atomic after the spec turned it off": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+			wantOptions:   &addoncontrollerv1beta1.HelmOptions{},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{Atomic: true},
+		},
+		"stored chart still carries a label the spec dropped": {
+			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
+			wantOptions:   &addoncontrollerv1beta1.HelmOptions{Labels: map[string]string{"a": "b"}},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{Labels: map[string]string{"a": "b", "c": "d"}},
 		},
 		"stored chart still carries options the spec dropped": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"),
-			storedOptions: &addoncontrollerv1beta1.HelmOptions{UpgradeOptions: addoncontrollerv1beta1.HelmUpgradeOptions{MaxHistory: 10}},
+			storedOptions: &addoncontrollerv1beta1.HelmOptions{},
 		},
 		"other chart at the same repository and version still applied": {
 			want: desired(repo, "1.0.0"), deployed: clusterConfig(repo, "1.0.0"), appliedName: new("repo/other"),
