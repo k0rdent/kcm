@@ -1942,6 +1942,16 @@ func (r *ClusterDeploymentReconciler) updateServices(ctx context.Context, cluste
 
 	// we'll update cd status to show no of deployed services
 	r.setServicesCondition(cd, serviceSetList.Items)
+
+	// Only the CD's own ServiceSet carries its services; skip those owned by MCSes.
+	ownServiceSets := make([]kcmv1.ServiceSet, 0, len(serviceSetList.Items))
+	for _, ss := range serviceSetList.Items {
+		if ss.Spec.MultiClusterService == "" {
+			ownServiceSets = append(ownServiceSets, ss)
+		}
+	}
+	setServiceDependencyReadyCondition(&cd.Status.Conditions, cd.Generation, cd.Spec.ServiceSpec.Services, ownServiceSets)
+
 	return err
 }
 
@@ -2059,6 +2069,9 @@ func handleClusterDeploymentFailedConditions(cond metav1.Condition) (errMsg, war
 		warning = cond.Message
 	case kcmv1.ServicesInReadyStateCondition:
 		warning = cond.Message + " Services are ready."
+	// A dependency hold is transient: report it as progressing, not failed.
+	case kcmv1.ServiceDependencyReadyCondition:
+		warning = cond.Message
 	default:
 		errMsg = cond.Message
 	}

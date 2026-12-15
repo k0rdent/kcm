@@ -64,6 +64,11 @@ const (
 	// MultiClusterService this one depends on has finished deploying its services to
 	// every cluster this MultiClusterService matches.
 	MultiClusterServiceDependencyReadyCondition = "MultiClusterServiceDependencyReady"
+
+	// ServiceDependencyReadyCondition is False while a declared service is held at its previous
+	// spec in an owned ServiceSet until its dependsOn is deployed at the desired version.
+	// Set on both MultiClusterService and ClusterDeployment.
+	ServiceDependencyReadyCondition = "ServiceDependencyReady"
 )
 
 // Reasons are provided as utility, and not part of the declarative API.
@@ -91,6 +96,8 @@ const (
 	// MultiClusterService from determining whether its MultiClusterService dependencies are ready
 	// on one or more matching clusters.
 	MultiClusterServiceDependencyCheckFailedReason = "MultiClusterServiceDependencyCheckFailed"
+	// ServiceDependencyNotReadyReason signals that a declared service is held back by its dependsOn.
+	ServiceDependencyNotReadyReason = "ServiceDependencyNotReady"
 )
 
 // Service represents a Service to be deployed.

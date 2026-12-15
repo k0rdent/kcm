@@ -17,6 +17,7 @@ package sveltos
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
@@ -1138,7 +1139,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 
 		It("should set the controller owner reference on the Profile when no region is in play", func() {
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &profileSpec)
+				Expect(err).To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1156,7 +1158,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, cl, &serviceSet, &updatedSpec)
+				Expect(err).To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(HaveLen(1))
@@ -1171,7 +1174,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			By("creating the Profile", func() {
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &profileSpec)
+				Expect(err).To(Succeed())
 				profile = addoncontrollerv1beta1.Profile{}
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				DeferCleanup(func() {
@@ -1183,7 +1187,8 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			By("updating the Profile", func() {
 				updatedSpec := profileSpec
 				updatedSpec.StopMatchingBehavior = addoncontrollerv1beta1.LeavePolicies
-				Expect(reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)).To(Succeed())
+				_, err := reconciler.createOrUpdateProfile(ctx, rgnCl, &serviceSet, &updatedSpec)
+				Expect(err).To(Succeed())
 				Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), &profile)).To(Succeed())
 				Expect(profile.Spec.StopMatchingBehavior).To(Equal(addoncontrollerv1beta1.LeavePolicies))
 				Expect(profile.OwnerReferences).To(BeEmpty())
@@ -1313,6 +1318,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						ReleaseNamespace: releaseNs,
 						Status:           addoncontrollerv1beta1.HelmChartStatusManaging,
 						ValuesHash:       valuesHash,
+						ChartName:        releaseName,
 					},
 				}
 				Expect(cl.Status().Update(ctx, summary)).To(Succeed())
@@ -1415,7 +1421,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			// promote back from the aggregate-demoted Provisioning.
 			seedServiceStatus(kcmv1.ServiceStateProvisioning, expectedHash, "1.0.0")
 
-			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, nil)
 			Expect(err).To(Succeed())
 			Expect(pendingStamp).To(BeFalse(), "hash already stamped — no requeue needed")
 
@@ -1434,7 +1440,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			staleHash := "sha256:previous-confirmed-hash"
 			seedServiceStatus(kcmv1.ServiceStateProvisioning, staleHash, "1.0.0")
 
-			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, nil)
 			Expect(err).To(Succeed())
 			Expect(pendingStamp).To(BeFalse(), "service stays Provisioning; pendingStamp only fires on Deployed with empty hash")
 
@@ -1453,7 +1459,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			staleHash := "sha256:previous-confirmed-hash"
 			seedServiceStatus(kcmv1.ServiceStateDeployed, staleHash, "1.0.0")
 
-			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet)
+			pendingStamp, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, nil)
 			Expect(err).To(Succeed())
 			Expect(pendingStamp).To(BeFalse(), "stamp fired this round — no requeue needed")
 
@@ -1461,6 +1467,158 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed), "both agreed → stays Deployed")
 			Expect(svc.LastDeployedHash).To(Equal(expectedHash), "hash advances to sveltos-side fingerprint")
 			Expect(svc.Version).To(Equal(specVersion), "version stamps to Spec.Services[i].Version")
+		})
+
+		// setHelmCharts puts the release's chart into the Profile spec and the
+		// ClusterSummary spec, as sveltos would have copied it.
+		setHelmCharts := func(profileChartVersion, summaryChartVersion string) []addoncontrollerv1beta1.HelmChart {
+			chart := func(v string) []addoncontrollerv1beta1.HelmChart {
+				return []addoncontrollerv1beta1.HelmChart{{
+					RepositoryURL:    chartRepo,
+					RepositoryName:   "repo",
+					ReleaseName:      releaseName,
+					ReleaseNamespace: releaseNs,
+					ChartName:        releaseName,
+					ChartVersion:     v,
+				}}
+			}
+
+			prof := &addoncontrollerv1beta1.Profile{}
+			Expect(cl.Get(ctx, client.ObjectKeyFromObject(&serviceSet), prof)).To(Succeed())
+			prof.Spec.HelmCharts = chart(profileChartVersion)
+			Expect(cl.Update(ctx, prof)).To(Succeed())
+
+			summary := &addoncontrollerv1beta1.ClusterSummary{}
+			Expect(cl.Get(ctx, client.ObjectKey{
+				Namespace: namespace.Name,
+				Name: clusterops.GetClusterSummaryName(
+					addoncontrollerv1beta1.ProfileKind, serviceSet.Name, clusterDeployment.Name, false,
+				),
+			}, summary)).To(Succeed())
+			summary.Spec.ClusterProfileSpec.HelmCharts = chart(summaryChartVersion)
+			Expect(cl.Update(ctx, summary)).To(Succeed())
+			// As ensureProfile builds it: defaulted like the stored Profile.
+			return prof.Spec.HelmCharts
+		}
+
+		It("Case D: stamps version when spec moved but the rendered release did not (KSM-207)", func() {
+			expectedHash := prepareVerifierArtifacts()
+			desired := setHelmCharts(chartVersion, chartVersion)
+			// The new spec version renders the same release, so the hash
+			// stays at what was last confirmed. Without a stamp the service
+			// lags its spec forever and holds its dependents.
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed))
+			Expect(svc.LastDeployedHash).To(Equal(expectedHash))
+			Expect(svc.Version).To(Equal(specVersion), "version must catch up with spec")
+		})
+
+		It("Case E: does NOT stamp an unchanged hash while the ClusterSummary lags the Profile", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Sveltos has not copied the new chart into the ClusterSummary
+			// yet: its Deployed and its hash describe the previous spec.
+			desired := setHelmCharts("2.0.0", chartVersion)
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until sveltos has the current spec")
+		})
+
+		It("Case F: does NOT stamp an unchanged hash while the previous release is still deployed", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Both specs ask for the new chart, but the ClusterConfiguration
+			// still records the old one: the Deployed verdict is stale.
+			desired := setHelmCharts("2.0.0", "2.0.0")
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait until the new release is deployed")
+		})
+
+		It("Case G: does NOT stamp when the cached Profile still has the previous chart", func() {
+			expectedHash := prepareVerifierArtifacts()
+			// Right after ensureProfile the cache can still serve the old
+			// Profile, matching the old ClusterSummary and release (ksm 504).
+			old := setHelmCharts(chartVersion, chartVersion)
+			desired := slices.Clone(old)
+			desired[0].ChartVersion = "2.0.0"
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal("1.0.0"), "version must wait for the chart just written to the Profile")
+		})
+
+		It("Case H: stamps version from the sveltos verdict when the child cluster rejects the verifier", func() {
+			expectedHash := prepareVerifierArtifacts()
+			desired := setHelmCharts(chartVersion, chartVersion)
+			seedServiceStatus(kcmv1.ServiceStateDeployed, expectedHash, "1.0.0")
+
+			By("rewriting the child kubeconfig with a token the apiserver rejects", func() {
+				kc := &corev1.Secret{}
+				Expect(cl.Get(ctx, client.ObjectKey{Namespace: namespace.Name, Name: clusterDeployment.Name + "-kubeconfig"}, kc)).To(Succeed())
+				bad := rest.CopyConfig(config)
+				bad.CertData, bad.KeyData, bad.BearerToken = nil, nil, "rejected"
+				kc.Data["value"] = kubeconfigForRestConfig(bad)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+			})
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(MatchError(ContainSubstring("verify service")))
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.State).To(Equal(kcmv1.ServiceStateDeployed))
+			Expect(svc.Version).To(Equal(specVersion), "version must not wait for a verdict the verifier cannot render")
+			Expect(svc.LastDeployedHash).To(Equal(expectedHash), "hash must be stamped with the version")
+		})
+
+		It("Case I: a fallback stamp does not let the next spec bump ride on a stale hash", func() {
+			expectedHash := prepareVerifierArtifacts()
+			desired := setHelmCharts(chartVersion, chartVersion)
+			// The last confirmed hash predates the deployed release.
+			seedServiceStatus(kcmv1.ServiceStateDeployed, "stale", "1.0.0")
+
+			kc := &corev1.Secret{}
+			kcKey := client.ObjectKey{Namespace: namespace.Name, Name: clusterDeployment.Name + "-kubeconfig"}
+			By("stamping through the fallback while the child cluster rejects the verifier", func() {
+				Expect(cl.Get(ctx, kcKey, kc)).To(Succeed())
+				bad := rest.CopyConfig(config)
+				bad.CertData, bad.KeyData, bad.BearerToken = nil, nil, "rejected"
+				kc.Data["value"] = kubeconfigForRestConfig(bad)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+
+				_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+				Expect(err).To(HaveOccurred())
+				Expect(serviceSet.Status.Services[0].Version).To(Equal(specVersion))
+				Expect(serviceSet.Status.Services[0].LastDeployedHash).To(Equal(expectedHash))
+			})
+
+			By("bumping the spec again with the verifier back", func() {
+				Expect(cl.Get(ctx, kcKey, kc)).To(Succeed())
+				kc.Data["value"] = kubeconfigForRestConfig(config)
+				Expect(cl.Update(ctx, kc)).To(Succeed())
+				serviceSet.Spec.Services[0].Version = "3.0.0"
+				desired[0].ChartVersion = "2.0.0"
+			})
+
+			_, err := reconciler.verifyServiceStates(ctx, cl, &serviceSet, desired)
+			Expect(err).To(Succeed())
+
+			svc := serviceSet.Status.Services[0]
+			Expect(svc.Version).To(Equal(specVersion), "version must wait until the new release is deployed")
 		})
 	})
 })

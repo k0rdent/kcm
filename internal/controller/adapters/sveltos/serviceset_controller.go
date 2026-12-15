@@ -212,7 +212,8 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// first we'll ensure the profile exists and up-to-date
-	if err = r.ensureProfile(ctx, rgnClient, serviceSet); err != nil {
+	profileSpec, err := r.ensureProfile(ctx, rgnClient, serviceSet)
+	if err != nil {
 		conditionOldState := apimeta.FindStatusCondition(clone.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		conditionNewState := apimeta.FindStatusCondition(serviceSet.Status.Conditions, kcmv1.ServiceSetProfileCondition)
 		// we'll emit ServiceSetEnsureProfileFailedEvent warning
@@ -263,7 +264,7 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	// cluster and evaluating their state against the embedded rules.
 	// Verification is best-effort: a failure here is logged but does not
 	// fail the reconcile — keep the sveltos-reported state for that round.
-	pendingStamp, verifyErr := r.verifyServiceStates(ctx, rgnClient, serviceSet)
+	pendingStamp, verifyErr := r.verifyServiceStates(ctx, rgnClient, serviceSet, profileSpec.HelmCharts)
 	if verifyErr != nil {
 		ctrl.LoggerFrom(ctx).Error(verifyErr, "service state verification failed; keeping sveltos-reported state")
 	}
@@ -340,20 +341,32 @@ func (r *ServiceSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // chart entry, or ClusterSummary missing the HelmReleaseSummary). The
 // caller uses this to requeue and try stamping on a subsequent round
 // rather than leaving the service with a permanent empty hash.
-func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (bool, error) {
+// desiredCharts are the charts as the Profile stores them after this reconcile's
+// write; the cached Profile can still be the previous one.
+func (r *ServiceSetReconciler) verifyServiceStates(
+	ctx context.Context,
+	rgnClient client.Client,
+	serviceSet *kcmv1.ServiceSet,
+	desiredCharts []addoncontrollerv1beta1.HelmChart,
+) (bool, error) {
 	if rgnClient == nil || len(serviceSet.Status.Services) == 0 {
 		return false, nil
 	}
 
+	// Helm Status.Version means "verified on cluster"; every exit below
+	// keeps it written, or the dependsOn gate freezes (KSM-207).
+	specVersions := specVersionsByService(serviceSet)
+
 	rules, loadErrs, err := rulesFromConfigMaps(ctx, r.Client, r.SystemNamespace, serviceSet)
 	if err != nil {
-		return false, fmt.Errorf("load health rules: %w", err)
+		return false, errors.Join(fmt.Errorf("load health rules: %w", err),
+			mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions, desiredCharts))
 	}
 	applyRuleLoadErrorCondition(serviceSet, loadErrs)
 
 	if len(rules) == 0 {
-		// No rules — keep sveltos-reported state.
-		return false, nil
+		// No rules: keep the sveltos verdict.
+		return false, mirrorVersionsFromArtifacts(ctx, rgnClient, serviceSet, specVersions, desiredCharts)
 	}
 
 	// Fingerprint inputs from sveltos's view.
@@ -362,19 +375,11 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		return false, fmt.Errorf("fetch sveltos artifacts: %w", err)
 	}
 	serviceHashes := serviceHashesFromArtifacts(summary, cc, profileKind, profileName)
-
-	// Index spec-side versions so the verifier can stamp Status.Version
-	// with the spec value at the moment it confirms a deploy. The Helm
-	// path makes Status.Version mean "verified on cluster" (not "what spec
-	// says") — Kustomize / Resource still mirror spec eagerly in state.go.
-	specVersions := make(map[client.ObjectKey]string, len(serviceSet.Spec.Services))
-	for i := range serviceSet.Spec.Services {
-		svc := &serviceSet.Spec.Services[i]
-		specVersions[client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name}] = svc.Version
-	}
+	atDesired := releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName)
 
 	childClient, err := getChildClient(ctx, r.Client, rgnClient, serviceSet)
 	if err != nil {
+		mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions, atDesired, serviceHashes)
 		return false, fmt.Errorf("get child cluster client: %w", err)
 	}
 
@@ -419,9 +424,14 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		verifierState, conds, err := verifyHelmServiceOnCluster(ctx, childClient, rules, s.Name, s.Namespace)
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("verify service %s/%s: %w", s.Namespace, s.Name, err))
+			// No verdict for this service: keep its version written as the no-verifier paths do.
+			if atDesired[serviceKey] {
+				mirrorSpecVersion(s, specVersions[serviceKey], currentHash)
+			}
 			continue
 		}
 
+		sveltosDeployed := s.State == kcmv1.ServiceStateDeployed
 		newState := s.State
 		var newConds []metav1.Condition
 		switch {
@@ -459,7 +469,12 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 		// only when BOTH sveltos and the verifier confirm Deployed AND
 		// the fingerprint has actually advanced: the strongest agreement
 		// we can express with the signals sveltos exposes.
-		if newState == kcmv1.ServiceStateDeployed && currentHash != "" && currentHash != s.LastDeployedHash {
+		//
+		// A version bump that renders the same release never moves the hash;
+		// stamp it once sveltos has deployed the current Profile (KSM-207).
+		if newState == kcmv1.ServiceStateDeployed && currentHash != "" &&
+			(currentHash != s.LastDeployedHash ||
+				sveltosDeployed && atDesired[serviceKey] && s.Version != specVersions[serviceKey]) {
 			s.LastDeployedHash = currentHash
 			s.Version = specVersions[serviceKey]
 		}
@@ -478,6 +493,75 @@ func (r *ServiceSetReconciler) verifyServiceStates(ctx context.Context, rgnClien
 	// transitioned nothing, the previous round may have left a stale count.
 	r.updateServicesInReadyStateCondition(serviceSet)
 	return pendingStamp, errs
+}
+
+// specVersionsByService indexes ServiceSet.Spec.Services versions by service key.
+func specVersionsByService(serviceSet *kcmv1.ServiceSet) map[client.ObjectKey]string {
+	specVersions := make(map[client.ObjectKey]string, len(serviceSet.Spec.Services))
+	for i := range serviceSet.Spec.Services {
+		svc := &serviceSet.Spec.Services[i]
+		specVersions[client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name}] = svc.Version
+	}
+	return specVersions
+}
+
+// mirrorVersionsFromArtifacts is mirrorSpecVersionsForDeployedHelm for the
+// paths that have not fetched the sveltos artifacts; it fetches them only
+// when there is something to stamp.
+func mirrorVersionsFromArtifacts(
+	ctx context.Context,
+	rgnClient client.Client,
+	serviceSet *kcmv1.ServiceSet,
+	specVersions map[client.ObjectKey]string,
+	desiredCharts []addoncontrollerv1beta1.HelmChart,
+) error {
+	if !slices.ContainsFunc(serviceSet.Status.Services, func(s kcmv1.ServiceState) bool {
+		want := specVersions[client.ObjectKey{Namespace: s.Namespace, Name: s.Name}]
+		return s.Type == kcmv1.ServiceTypeHelm && s.State == kcmv1.ServiceStateDeployed && want != "" && s.Version != want
+	}) {
+		return nil
+	}
+
+	summary, cc, profileKind, profileName, err := fetchHelmArtifactsForVerifier(ctx, rgnClient, serviceSet)
+	if err != nil {
+		return fmt.Errorf("fetch sveltos artifacts: %w", err)
+	}
+	mirrorSpecVersionsForDeployedHelm(serviceSet, specVersions,
+		releasesAtDesired(desiredCharts, summary, cc, profileKind, profileName),
+		serviceHashesFromArtifacts(summary, cc, profileKind, profileName))
+	return nil
+}
+
+// mirrorSpecVersionsForDeployedHelm stamps Status.Version from spec for Helm
+// services sveltos reports Deployed at the desired release, when the verifier
+// renders no verdict. Without it nothing writes the field and
+// FilterServiceDependencies holds every dependent forever (KSM-207).
+func mirrorSpecVersionsForDeployedHelm(
+	serviceSet *kcmv1.ServiceSet,
+	specVersions map[client.ObjectKey]string,
+	atDesired map[client.ObjectKey]bool,
+	hashes map[client.ObjectKey]string,
+) bool {
+	changed := false
+	for i := range serviceSet.Status.Services {
+		s := &serviceSet.Status.Services[i]
+		key := client.ObjectKey{Namespace: s.Namespace, Name: s.Name}
+		if atDesired[key] {
+			changed = mirrorSpecVersion(s, specVersions[key], hashes[key]) || changed
+		}
+	}
+	return changed
+}
+
+// mirrorSpecVersion is mirrorSpecVersionsForDeployedHelm for one service. The
+// hash is stamped with the version so a later hash move means a later apply.
+func mirrorSpecVersion(s *kcmv1.ServiceState, want, hash string) bool {
+	if s.Type != kcmv1.ServiceTypeHelm || s.State != kcmv1.ServiceStateDeployed || want == "" || s.Version == want {
+		return false
+	}
+	s.Version = want
+	s.LastDeployedHash = hash
+	return true
 }
 
 func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (ctrl.Result, error) {
@@ -641,7 +725,7 @@ func (r *ServiceSetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // ensureProfile ensures that a [github.com/projectsveltos/addon-controller/api/v1beta1.Profile]
 // object exists for a given [github.com/K0rdent/kcm/api/v1beta1.ServiceSet].
-func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) error {
+func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet) (*addoncontrollerv1beta1.Spec, error) {
 	start := time.Now()
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Ensuring ProjectSveltos Profile")
@@ -682,26 +766,30 @@ func (r *ServiceSetReconciler) ensureProfile(ctx context.Context, rgnClient clie
 		message = fmt.Sprintf("Failed to build PolicyRefs from ServiceSet %s configuration: %v", serviceSet.Name, err)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to build Profile: %w", err)
+		return nil, fmt.Errorf("failed to build Profile: %w", err)
 	}
 
+	// stored is the spec as the server holds it after this write, defaults included.
+	var stored *addoncontrollerv1beta1.Spec
 	if serviceSet.Spec.Provider.SelfManagement {
-		if err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update ClusterProfile: %w", err)
+		if stored, err = r.createOrUpdateClusterProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return nil, fmt.Errorf("failed to create or update ClusterProfile: %w", err)
 		}
 	} else {
-		if err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
-			return fmt.Errorf("failed to create or update Profile: %w", err)
+		if stored, err = r.createOrUpdateProfile(ctx, rgnClient, serviceSet, spec); err != nil {
+			return nil, fmt.Errorf("failed to create or update Profile: %w", err)
 		}
 	}
 
 	status = metav1.ConditionTrue
 	reason = kcmv1.ServiceSetProfileReadyReason
 	message = kcmv1.ServiceSetProfileReadyMessage
-	return nil
+	return stored, nil
 }
 
-func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateProfile returns the Profile spec as stored: the server's answer
+// to a write, or the cached spec when it already equals the desired one.
+func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (*addoncontrollerv1beta1.Spec, error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 	// the same ref in mem means the Profile lives in the mgmt cluster next to
 	// the owning ServiceSet; on a regional cluster the reference would point
@@ -714,7 +802,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return nil, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -734,7 +822,7 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return nil, fmt.Errorf("failed to create Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -747,13 +835,14 @@ func (r *ServiceSetReconciler) createOrUpdateProfile(ctx context.Context, rgnCli
 		}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
+			return nil, fmt.Errorf("failed to update Profile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	}
-	return nil
+	return &profile.Spec, nil
 }
 
-func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) error {
+// createOrUpdateClusterProfile is createOrUpdateProfile for a ClusterProfile.
+func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, rgnClient client.Client, serviceSet *kcmv1.ServiceSet, spec *addoncontrollerv1beta1.Spec) (*addoncontrollerv1beta1.Spec, error) {
 	ownerReference := metav1.NewControllerRef(serviceSet, kcmv1.GroupVersion.WithKind(kcmv1.ServiceSetKind))
 
 	profile := new(addoncontrollerv1beta1.ClusterProfile)
@@ -762,7 +851,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 	// if IgnoreNotFound returns non-nil error, this means that
 	// an error occurred while trying to request kube-apiserver
 	if client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("failed to get Profile: %w", err)
+		return nil, fmt.Errorf("failed to get Profile: %w", err)
 	}
 
 	annotationsUpdated := handlePauseAnnotations(&profile.ObjectMeta, serviceSet)
@@ -778,7 +867,7 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Create(ctx, profile); err != nil {
-			return fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return nil, fmt.Errorf("failed to create ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	// If profile spec is not equal to the spec we just created so
 	// we need to update it. Make sure that the empty values in `spec`
@@ -787,10 +876,10 @@ func (*ServiceSetReconciler) createOrUpdateClusterProfile(ctx context.Context, r
 		profile.OwnerReferences = []metav1.OwnerReference{*ownerReference}
 		profile.Spec = *spec
 		if err = rgnClient.Update(ctx, profile); err != nil {
-			return fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
+			return nil, fmt.Errorf("failed to update ClusterProfile for ServiceSet %s: %w", serviceSet.Name, err)
 		}
 	}
-	return nil
+	return &profile.Spec, nil
 }
 
 func handlePauseAnnotations(profile *metav1.ObjectMeta, serviceSet *kcmv1.ServiceSet) (annoUpdated bool) {
@@ -1694,9 +1783,12 @@ func fillNotDeployedServices(serviceSet *kcmv1.ServiceSet, now func() time.Time)
 			continue
 		}
 		serviceSet.Status.Services = append(serviceSet.Status.Services, kcmv1.ServiceState{
-			Name:                    service.Name,
-			Namespace:               service.Namespace,
-			Template:                service.Template,
+			Name:      service.Name,
+			Namespace: service.Namespace,
+			Template:  service.Template,
+			// An empty Version reads as the template name in
+			// FilterServiceDependencies and would hold the dependents.
+			Version:                 service.Version,
 			State:                   kcmv1.ServiceStateNotDeployed,
 			LastStateTransitionTime: new(metav1.NewTime(now())),
 		})

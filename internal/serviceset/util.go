@@ -281,6 +281,10 @@ func ServicesUpgradePaths(
 // state of the services. Therefore, it works under the assumption that some
 // other mechanism like the poller for the Sveltos adapter will update the
 // ServiceSet by fetching the latest state from the specific state manager's objects.
+//
+// 5. Adapters MUST converge Status.Services[].Version to Spec.Services[].Version
+// once a service is deployed at it: the gate has no timeout, so a Version that
+// never catches up holds every dependent forever (KSM-207).
 func FilterServiceDependencies(
 	ctx context.Context,
 	c client.Client,
