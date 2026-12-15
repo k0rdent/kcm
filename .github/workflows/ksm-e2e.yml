@@ -91,13 +91,11 @@ jobs:
       # parallel, so all of them cost about as long as any one of them.
       scenarios: ${{ inputs.scenarios }}
 
-  # The same pipeline on adopted clusters in place of self-managed ones.
+  # The same pipeline on adopted clusters in place of self-managed ones. No
+  # needs: on the job above -- a flaky self-managed scenario must not hide an
+  # adopted regression, and the called workflow keys concurrency on TEST_MODE.
   ksm-adopted:
     name: KSM Adopted
-    # Not on pull requests: it would double every PR's checks. No needs: on the
-    # job above -- a flaky self-managed scenario must not hide an adopted
-    # regression, and the called workflow keys concurrency on TEST_MODE.
-    if: github.event_name != 'pull_request'
     # The same tag as the job above, for the same reason.
     uses: k0rdent/ksm-tests/.github/workflows/e2e.yml@v1.6.0
     with:
