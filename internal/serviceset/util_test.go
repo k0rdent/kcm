@@ -17,10 +17,12 @@ package serviceset
 import (
 	"testing"
 
+	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -1805,6 +1807,1115 @@ func Test_GetServiceSetWithOperation_NoSpuriousUpdates(t *testing.T) {
 	}
 }
 
+func Test_GetServiceSetWithOperation_ProviderSwitch(t *testing.T) {
+	t.Parallel()
+
+	scheme := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(sourcev1.AddToScheme(scheme))
+
+	const (
+		cdNamespace = "test-ns"
+		cdName      = "test-cd"
+		oldProvider = "old-provider"
+		newProvider = "new-provider"
+	)
+
+	selectorLabel := map[string]string{"test-selector": "true"}
+	// withSelector returns a ready, non-suspended provider: the usable state assumed
+	// by the switch/recreation/equivalence subtests below.
+	withSelector := func(name string) *kcmv1.StateManagementProvider {
+		return &kcmv1.StateManagementProvider{
+			Name: name,
+			Spec: kcmv1.StateManagementProviderSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+			},
+			Status: kcmv1.StateManagementProviderStatus{Ready: true},
+		}
+	}
+	// sveltosBacked returns a ready, non-suspended provider identified as Sveltos-backed by
+	// its ProvisionerCRDs - see [sveltosconfig.IsSveltosBacked] - so the config and
+	// Helm-source preflight checks gated on that identity actually run for it.
+	sveltosBacked := func(name string) *kcmv1.StateManagementProvider {
+		p := withSelector(name)
+		p.Spec.ProvisionerCRDs = []kcmv1.ProvisionerCRD{
+			{
+				Group:     addoncontrollerv1beta1.GroupVersion.Group,
+				Version:   addoncontrollerv1beta1.GroupVersion.Version,
+				Resources: []string{"clusterprofiles"},
+			},
+		}
+		return p
+	}
+
+	newClient := func(objs ...client.Object) client.Client {
+		return fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(objs...).
+			WithStatusSubresource(&kcmv1.ServiceSet{}).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+			WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetMultiClusterServiceIndexKey, kcmv1.ExtractServiceSetMultiClusterService).
+			Build()
+	}
+
+	t.Run("switching the provider returns Delete with the built replacement, not the stored ServiceSet", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		require.Equal(t, cdName, serviceSet.Name, "identity must still match the stored ServiceSet, so deleting by it targets the right object")
+		require.Equal(t, cdNamespace, serviceSet.Namespace)
+		require.Equal(t, newProvider, serviceSet.Spec.Provider.Name, "the returned ServiceSet must be the built replacement, so the caller can validate what recreation will actually deploy")
+	})
+
+	t.Run("recreation under the new provider settles back to None", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		// Mirrors what the controllers do: delete the old ServiceSet on a Delete result.
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		require.NoError(t, cl.Delete(t.Context(), serviceSet))
+
+		// Next reconcile sees no ServiceSet and recreates it under the new provider.
+		serviceSet, op, err = GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationCreate, op)
+		require.NoError(t, NewProcessor(cl).CreateOrUpdateServiceSet(t.Context(), op, serviceSet))
+
+		// Settles: no further switch is detected once recreated under the new provider.
+		_, op, err = GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+	})
+
+	t.Run("blank provider name on the spec is equivalent to the explicit default name on the ServiceSet", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				// Provider.Name left blank: resolves to kubeutil.DefaultStateManagementProvider.
+			},
+		}
+		defaultProviderObj := withSelector(kubeutil.DefaultStateManagementProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: kubeutil.DefaultStateManagementProvider},
+			},
+		}
+
+		cl := newClient(cd, defaultProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.NotEqual(t, kcmv1.ServiceSetOperationDelete, op, "a blank provider name must not be treated as a switch away from the default provider")
+	})
+
+	t.Run("switching to a not-ready or suspended provider keeps the old ServiceSet", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		terminatingNow := metav1.Now()
+		for _, tc := range []struct {
+			name     string
+			provider *kcmv1.StateManagementProvider
+		}{
+			{
+				name: "not ready",
+				provider: &kcmv1.StateManagementProvider{
+					Name: newProvider,
+					Spec: kcmv1.StateManagementProviderSpec{
+						Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+					},
+					Status: kcmv1.StateManagementProviderStatus{Ready: false},
+				},
+			},
+			{
+				name: "suspended",
+				provider: &kcmv1.StateManagementProvider{
+					Name: newProvider,
+					Spec: kcmv1.StateManagementProviderSpec{
+						Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+						Suspend:  true,
+					},
+					Status: kcmv1.StateManagementProviderStatus{Ready: true},
+				},
+			},
+			{
+				// The provider controller does not clear Status.Ready for a terminating
+				// object, so a provider mid-deletion can still look ready here.
+				name: "terminating",
+				provider: &kcmv1.StateManagementProvider{
+					Name:              newProvider,
+					Finalizers:        []string{"kcm.k0rdent.mirantis.com/test"},
+					DeletionTimestamp: &terminatingNow,
+					Spec: kcmv1.StateManagementProviderSpec{
+						Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+					},
+					Status: kcmv1.StateManagementProviderStatus{Ready: true},
+				},
+			},
+			{
+				// A concurrent spec change (e.g. to Spec.Adapter or Spec.Provisioner) bumps
+				// Generation, but Status.Ready and the conditions it was derived from still
+				// describe the previous one until the provider controller's next reconcile.
+				name: "ready, but its conditions describe a previous generation",
+				provider: &kcmv1.StateManagementProvider{
+					Name:       newProvider,
+					Generation: 2,
+					Spec: kcmv1.StateManagementProviderSpec{
+						Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+					},
+					Status: kcmv1.StateManagementProviderStatus{
+						Ready: true,
+						Conditions: []metav1.Condition{
+							{Type: kcmv1.StateManagementProviderAdapterCondition, Status: metav1.ConditionTrue, Reason: kcmv1.StateManagementProviderAdapterReadyReason, ObservedGeneration: 1},
+						},
+					},
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				cl := newClient(cd, tc.provider, existingServiceSet.DeepCopy())
+				opReq := OperationRequisites{
+					ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+					CD:              cd,
+					SystemNamespace: testSystemNamespace,
+				}
+
+				serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+				require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail so the switch is retried once the provider becomes usable")
+				require.Equal(t, kcmv1.ServiceSetOperationNone, op, "must not delete the old ServiceSet while the target provider is unusable")
+				require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+			})
+		}
+	})
+
+	t.Run("switching proceeds when the provider's conditions confirm readiness for its current generation", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		newProviderObj := &kcmv1.StateManagementProvider{
+			Name:       newProvider,
+			Generation: 2,
+			Spec: kcmv1.StateManagementProviderSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: selectorLabel},
+			},
+			Status: kcmv1.StateManagementProviderStatus{
+				Ready: true,
+				Conditions: []metav1.Condition{
+					{Type: kcmv1.StateManagementProviderAdapterCondition, Status: metav1.ConditionTrue, Reason: kcmv1.StateManagementProviderAdapterReadyReason, ObservedGeneration: 2},
+				},
+			},
+		}
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.NoError(t, err)
+		require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+	})
+
+	t.Run("switching providers while a disabled service is tracked is blocked", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			disabledSvcName = "disabled-svc"
+			disabledSvcNs   = "default"
+		)
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: []kcmv1.Service{
+						{Name: disabledSvcName, Namespace: disabledSvcNs, Template: "some-template", Disable: true},
+					},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				Services: []kcmv1.ServiceWithValues{
+					{Name: disabledSvcName, Namespace: disabledSvcNs, Template: "some-template", Version: "1.0.0"},
+				},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than silently drop the disabled service")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op, "must not delete the old ServiceSet while a disabled service is tracked")
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+
+	t.Run("switching providers is blocked when a stored service transitively depends on a disabled one", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			dependentSvcName = "dependent-svc"
+			disabledSvcName  = "newly-disabled-svc"
+			svcNs            = "default"
+		)
+
+		// dependentSvcName is already deployed and not itself disabled, but it
+		// depends on disabledSvcName, which is new (never stored) and disabled.
+		// The direct-disabled check alone would miss this: disabledSvcName is
+		// not in stored, so it never matches a stored key.
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: []kcmv1.Service{
+						{Name: disabledSvcName, Namespace: svcNs, Template: "some-template", Disable: true},
+						{
+							Name: dependentSvcName, Namespace: svcNs, Template: "some-other-template",
+							DependsOn: []kcmv1.ServiceDependsOn{{Name: disabledSvcName, Namespace: svcNs}},
+						},
+					},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				Services: []kcmv1.ServiceWithValues{
+					{Name: dependentSvcName, Namespace: svcNs, Template: "some-other-template", Version: "1.0.0"},
+				},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than drop the dependent service, which the fresh replacement has no stored spec to carry over")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op, "must not delete the old ServiceSet while a dependent service is blocked")
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+
+	t.Run("switching to a provider with an invalid selector is blocked before anything is deleted", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		// The CRD's enum validation does not reject every bad operator, so a
+		// provider can reach the cluster with a selector Builder.Build cannot use.
+		invalidProviderObj := &kcmv1.StateManagementProvider{
+			Name: newProvider,
+			Spec: kcmv1.StateManagementProviderSpec{
+				Selector: &metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{
+						{Key: "test-selector", Operator: "NotAnOperator", Values: []string{"true"}},
+					},
+				},
+			},
+			Status: kcmv1.StateManagementProviderStatus{Ready: true},
+		}
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, invalidProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet ahead of a recreation that cannot succeed")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+
+	t.Run("switching providers is blocked when the replacement cannot be resolved", func(t *testing.T) {
+		t.Parallel()
+
+		// No ServiceTemplate "missing-template" is seeded: ResolveServicesToApply must
+		// fail trying to resolve its version, the same way it would on the next
+		// reconcile when actually building the replacement ServiceSet.
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: []kcmv1.Service{
+						{Name: "some-svc", Namespace: "default", Template: "missing-template"},
+					},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet ahead of a recreation that cannot succeed")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+
+	t.Run("switching providers is blocked for a missing template even when the service already carries a Version", func(t *testing.T) {
+		t.Parallel()
+
+		// ResolveServiceVersions skips the ServiceTemplate lookup once Version is
+		// already set, so a missing template here would otherwise go undetected by
+		// the resolve-and-build preflight alone.
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+					Services: []kcmv1.Service{
+						{Name: "some-svc", Namespace: "default", Template: "missing-template", Version: "1.0.0"},
+					},
+				},
+			},
+		}
+		newProviderObj := withSelector(newProvider)
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, newProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet ahead of a recreation that cannot succeed")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+
+	t.Run("an invalid Sveltos config blocks a switch to a Sveltos-backed provider, identified by ProvisionerCRDs rather than its name, but is opaque for one that is not Sveltos-backed", func(t *testing.T) {
+		t.Parallel()
+
+		// priority 0 is out of Sveltos's own range (see internal/util/sveltosconfig), but a
+		// provider not backed by Sveltos has its config treated as opaque.
+		invalidConfig := &apiextv1.JSON{Raw: []byte(`{"priority":0}`)}
+
+		newCD := func(providerName string) *kcmv1.ClusterDeployment {
+			return &kcmv1.ClusterDeployment{
+				Name:      cdName,
+				Namespace: cdNamespace,
+				Spec: kcmv1.ClusterDeploymentSpec{
+					Template:   "sample-template",
+					Credential: "sample-credential",
+					ServiceSpec: kcmv1.ServiceSpec{
+						Provider: kcmv1.StateManagementProviderConfig{Name: providerName, Config: invalidConfig},
+					},
+				},
+			}
+		}
+		existingServiceSet := func() *kcmv1.ServiceSet {
+			return &kcmv1.ServiceSet{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				},
+			}
+		}
+		t.Run("Sveltos-backed provider with a non-default name is still validated", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD(newProvider)
+			cl := newClient(cd, sveltosBacked(newProvider), existingServiceSet())
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet for a config the Sveltos adapter would reject")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+			require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+		})
+
+		t.Run("provider with the conventional default name but no Sveltos ProvisionerCRDs is not validated", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD(kubeutil.DefaultStateManagementProvider)
+			cl := newClient(cd, withSelector(kubeutil.DefaultStateManagementProvider), existingServiceSet())
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err, "identity is decided by ProvisionerCRDs, not the provider's name")
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+	})
+
+	t.Run("a Sveltos-backed provider's switch is blocked when a service's Helm chart source has disappeared", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			templateName = "helm-template"
+			chartName    = "helm-chart"
+			repoName     = "helm-repo"
+		)
+
+		helmTemplate := func(chartRef *helmcontrollerv2.CrossNamespaceSourceReference) *kcmv1.ServiceTemplate {
+			return &kcmv1.ServiceTemplate{
+				Name: templateName, Namespace: cdNamespace,
+				// Spec.Helm.ChartRef is what the check is gated on: it is what populates
+				// Status.ChartRef in the first place, matching the adapter's own
+				// getHelmCharts dispatch (ChartRef or ChartSpec -> helmChartFromSpecOrRef).
+				Spec: kcmv1.ServiceTemplateSpec{
+					Helm: &kcmv1.HelmSpec{ChartRef: &helmcontrollerv2.CrossNamespaceSourceReference{Kind: "HelmChart", Name: "placeholder"}},
+				},
+				Status: kcmv1.ServiceTemplateStatus{
+					TemplateStatusCommon: kcmv1.TemplateStatusCommon{
+						TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true},
+						ChartRef:                 chartRef,
+					},
+				},
+			}
+		}
+		newCD := func() *kcmv1.ClusterDeployment {
+			return &kcmv1.ClusterDeployment{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ClusterDeploymentSpec{
+					Template:   "sample-template",
+					Credential: "sample-credential",
+					ServiceSpec: kcmv1.ServiceSpec{
+						Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+						Services: []kcmv1.Service{{Name: "svc", Namespace: "default", Template: templateName}},
+					},
+				},
+			}
+		}
+		newExistingServiceSet := func() *kcmv1.ServiceSet {
+			return &kcmv1.ServiceSet{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				},
+			}
+		}
+
+		t.Run("Status.Valid but the HelmChart it names no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := helmTemplate(&helmcontrollerv2.CrossNamespaceSourceReference{Kind: "HelmChart", Namespace: cdNamespace, Name: chartName})
+			cl := newClient(cd, sveltosBacked(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's HelmChart cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+			require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+		})
+
+		t.Run("the HelmChart's own HelmRepository source no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := helmTemplate(&helmcontrollerv2.CrossNamespaceSourceReference{Kind: "HelmChart", Namespace: cdNamespace, Name: chartName})
+			chart := &sourcev1.HelmChart{
+				Name: chartName, Namespace: cdNamespace,
+				Spec: sourcev1.HelmChartSpec{
+					Chart:     "ingress-nginx",
+					Version:   "1.0.0",
+					SourceRef: sourcev1.LocalHelmChartSourceReference{Kind: sourcev1.HelmRepositoryKind, Name: repoName},
+				},
+			}
+			cl := newClient(cd, sveltosBacked(newProvider), newExistingServiceSet(), tmpl, chart)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's HelmRepository cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+			require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+		})
+
+		t.Run("the HelmChart and its HelmRepository both still exist", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := helmTemplate(&helmcontrollerv2.CrossNamespaceSourceReference{Kind: "HelmChart", Namespace: cdNamespace, Name: chartName})
+			chart := &sourcev1.HelmChart{
+				Name: chartName, Namespace: cdNamespace,
+				Spec: sourcev1.HelmChartSpec{
+					Chart:     "ingress-nginx",
+					Version:   "1.0.0",
+					SourceRef: sourcev1.LocalHelmChartSourceReference{Kind: sourcev1.HelmRepositoryKind, Name: repoName},
+				},
+			}
+			repo := &sourcev1.HelmRepository{Name: repoName, Namespace: cdNamespace}
+			cl := newClient(cd, sveltosBacked(newProvider), newExistingServiceSet(), tmpl, chart, repo)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err, "with both references resolvable, the switch must proceed")
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+
+		t.Run("a provider that is not Sveltos-backed leaves Helm source references unchecked", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := helmTemplate(&helmcontrollerv2.CrossNamespaceSourceReference{Kind: "HelmChart", Namespace: cdNamespace, Name: chartName})
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err, "a non-Sveltos-backed provider's services are not expected to resolve to a HelmChart at all")
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+
+		t.Run("a template with no Spec.Helm is not checked for a Helm source, even with a Sveltos-backed provider", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			// A Resources-based template: getHelmCharts' own dispatch skips it entirely
+			// (tmpl.Spec.Helm == nil), so CheckHelmSourceReady must not run for it either -
+			// it has no Status.ChartRef to check and would otherwise always reject it.
+			tmpl := &kcmv1.ServiceTemplate{
+				Name: templateName, Namespace: cdNamespace,
+				Status: kcmv1.ServiceTemplateStatus{
+					TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}},
+				},
+			}
+			cl := newClient(cd, sveltosBacked(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err, "a Resources/Kustomize template never has Status.ChartRef and must not be treated as if it should")
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+
+		t.Run("a ChartSource template is not checked for a Helm source either, even with a Sveltos-backed provider", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			// getHelmCharts dispatches a ChartSource template to helmChartFromFluxSource,
+			// which resolves through Status.SourceStatus, not Status.ChartRef.
+			tmpl := &kcmv1.ServiceTemplate{
+				Name: templateName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceTemplateSpec{
+					Helm: &kcmv1.HelmSpec{ChartSource: &kcmv1.SourceSpec{}},
+				},
+				Status: kcmv1.ServiceTemplateStatus{
+					TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}},
+				},
+			}
+			cl := newClient(cd, sveltosBacked(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err, "a ChartSource template resolves through Status.SourceStatus, not Status.ChartRef")
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+	})
+
+	t.Run("a switch is blocked when a service's Resources template names a local source that has since disappeared", func(t *testing.T) {
+		t.Parallel()
+
+		// The ServiceTemplate controller's SetupWithManager Owns() only watches a
+		// GitRepository/Bucket/OCIRepository it creates itself for a RemoteSourceSpec -
+		// never one merely named by a LocalSourceRef, which is always a pre-existing
+		// object the controller neither creates nor owns. So reconcileLocalSource only
+		// reconciles on the template's own generation changing, and Status.Valid stays
+		// true for any local reference kind - ConfigMap, Secret, GitRepository, Bucket
+		// or OCIRepository - even after the object it names is deleted. This applies to
+		// any provider, not just Sveltos - every adapter needs that object to actually
+		// build the replacement's resources.
+		const templateName = "resources-template"
+
+		resourcesTemplate := func(kind, name string) *kcmv1.ServiceTemplate {
+			return &kcmv1.ServiceTemplate{
+				Name: templateName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceTemplateSpec{
+					Resources: &kcmv1.SourceSpec{LocalSourceRef: &kcmv1.LocalSourceRef{Kind: kind, Name: name}},
+				},
+				Status: kcmv1.ServiceTemplateStatus{
+					TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}},
+				},
+			}
+		}
+		newCD := func() *kcmv1.ClusterDeployment {
+			return &kcmv1.ClusterDeployment{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ClusterDeploymentSpec{
+					Template:   "sample-template",
+					Credential: "sample-credential",
+					ServiceSpec: kcmv1.ServiceSpec{
+						Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+						Services: []kcmv1.Service{{Name: "svc", Namespace: "default", Template: templateName}},
+					},
+				},
+			}
+		}
+		newExistingServiceSet := func() *kcmv1.ServiceSet {
+			return &kcmv1.ServiceSet{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+				},
+			}
+		}
+
+		t.Run("Status.Valid but the referenced ConfigMap no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(kcmv1.ConfigMapKind, "missing-cm")
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's local ConfigMap cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+			require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+		})
+
+		t.Run("Status.Valid but the referenced Secret no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(kcmv1.SecretKind, "missing-secret")
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's local Secret cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		})
+
+		t.Run("the referenced ConfigMap still exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(kcmv1.ConfigMapKind, "present-cm")
+			cm := &corev1.ConfigMap{Name: "present-cm", Namespace: cdNamespace}
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl, cm)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err)
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+
+		t.Run("Status.Valid but the referenced local GitRepository no longer exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(sourcev1.GitRepositoryKind, "missing-gitrepo")
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet when the replacement's local GitRepository cannot be found")
+			require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		})
+
+		t.Run("the referenced local GitRepository still exists", func(t *testing.T) {
+			t.Parallel()
+
+			cd := newCD()
+			tmpl := resourcesTemplate(sourcev1.GitRepositoryKind, "present-gitrepo")
+			repo := &sourcev1.GitRepository{Name: "present-gitrepo", Namespace: cdNamespace}
+			cl := newClient(cd, withSelector(newProvider), newExistingServiceSet(), tmpl, repo)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			_, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err)
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+		})
+	})
+
+	t.Run("switching providers preserves a non-empty service list, for both a ClusterDeployment and a MultiClusterService", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			svcName      = "my-svc"
+			svcNamespace = "default"
+			templateName = "my-template"
+		)
+		serviceTemplate := &kcmv1.ServiceTemplate{
+			Name: templateName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceTemplateSpec{
+				Resources: &kcmv1.SourceSpec{
+					LocalSourceRef: &kcmv1.LocalSourceRef{Kind: "ConfigMap", Name: "test-configmap"},
+					DeploymentType: "Remote",
+				},
+			},
+			Status: kcmv1.ServiceTemplateStatus{
+				TemplateStatusCommon: kcmv1.TemplateStatusCommon{TemplateValidationStatus: kcmv1.TemplateValidationStatus{Valid: true}},
+				SourceStatus:         &kcmv1.SourceStatus{Kind: "ConfigMap", Name: "test-configmap", Namespace: cdNamespace},
+			},
+		}
+		desiredServices := []kcmv1.Service{
+			{Name: svcName, Namespace: svcNamespace, Template: templateName, Values: "replicas: 2"},
+		}
+		newProviderObj := withSelector(newProvider)
+
+		t.Run("ClusterDeployment", func(t *testing.T) {
+			t.Parallel()
+
+			cd := &kcmv1.ClusterDeployment{
+				Name:      cdName,
+				Namespace: cdNamespace,
+				Spec: kcmv1.ClusterDeploymentSpec{
+					Template:   "sample-template",
+					Credential: "sample-credential",
+					ServiceSpec: kcmv1.ServiceSpec{
+						Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+						Services: desiredServices,
+					},
+				},
+			}
+			existingServiceSet := &kcmv1.ServiceSet{
+				Name: cdName, Namespace: cdNamespace,
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+					Services: []kcmv1.ServiceWithValues{
+						{Name: svcName, Namespace: svcNamespace, Template: templateName, Values: "replicas: 2", Version: templateName},
+					},
+				},
+			}
+
+			cm := &corev1.ConfigMap{Name: "test-configmap", Namespace: cdNamespace}
+			cl := newClient(cd, serviceTemplate.DeepCopy(), newProviderObj.DeepCopy(), existingServiceSet, cm)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+				CD:              cd,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			candidate, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err)
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+			require.Equal(t, newProvider, candidate.Spec.Provider.Name)
+			require.Len(t, candidate.Spec.Services, 1)
+			require.Equal(t, svcName, candidate.Spec.Services[0].Name)
+			require.Equal(t, "replicas: 2", candidate.Spec.Services[0].Values)
+			require.Equal(t, selectorLabel, candidate.Labels, "the replacement must carry the new provider's selector labels")
+		})
+
+		t.Run("MultiClusterService, self-managed", func(t *testing.T) {
+			t.Parallel()
+
+			mcs := &kcmv1.MultiClusterService{
+				Name: "my-mcs",
+				Spec: kcmv1.MultiClusterServiceSpec{
+					ServiceSpec: kcmv1.ServiceSpec{
+						Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+						Services: desiredServices,
+					},
+				},
+			}
+			existingServiceSet := &kcmv1.ServiceSet{
+				Name: "mcs-serviceset", Namespace: testSystemNamespace,
+				Spec: kcmv1.ServiceSetSpec{
+					MultiClusterService: mcs.Name,
+					Provider:            kcmv1.ServiceSetProviderConfig{Name: oldProvider, SelfManagement: true},
+					Services: []kcmv1.ServiceWithValues{
+						{Name: svcName, Namespace: svcNamespace, Template: templateName, Values: "replicas: 2", Version: templateName},
+					},
+				},
+			}
+
+			mcsTemplate := serviceTemplate.DeepCopy()
+			mcsTemplate.Namespace = testSystemNamespace
+			mcsTemplate.Status.SourceStatus.Namespace = testSystemNamespace
+
+			cm := &corev1.ConfigMap{Name: "test-configmap", Namespace: testSystemNamespace}
+			cl := newClient(mcs, mcsTemplate, newProviderObj.DeepCopy(), existingServiceSet, cm)
+			opReq := OperationRequisites{
+				ObjectKey:       client.ObjectKey{Namespace: testSystemNamespace, Name: "mcs-serviceset"},
+				MCS:             mcs,
+				SystemNamespace: testSystemNamespace,
+			}
+
+			candidate, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+			require.NoError(t, err)
+			require.Equal(t, kcmv1.ServiceSetOperationDelete, op)
+			require.Equal(t, newProvider, candidate.Spec.Provider.Name)
+			require.True(t, candidate.Spec.Provider.SelfManagement)
+			require.Len(t, candidate.Spec.Services, 1)
+			require.Equal(t, svcName, candidate.Spec.Services[0].Name)
+			require.Equal(t, "replicas: 2", candidate.Spec.Services[0].Values)
+		})
+	})
+
+	t.Run("switching providers is blocked when extractRequiredLabels picks a label the selector actually excludes", func(t *testing.T) {
+		t.Parallel()
+
+		cd := &kcmv1.ClusterDeployment{
+			Name:      cdName,
+			Namespace: cdNamespace,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:   "sample-template",
+				Credential: "sample-credential",
+				ServiceSpec: kcmv1.ServiceSpec{
+					Provider: kcmv1.StateManagementProviderConfig{Name: newProvider},
+				},
+			},
+		}
+		// "tier In [blue, green]" is satisfiable together with "tier NotIn [blue]" (tier
+		// == green), but extractRequiredLabels picks the first listed In value ("blue")
+		// and ignores the NotIn exclusion, so the chosen label violates the selector.
+		contradictoryProviderObj := &kcmv1.StateManagementProvider{
+			Name: newProvider,
+			Spec: kcmv1.StateManagementProviderSpec{
+				Selector: &metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{
+						{Key: "tier", Operator: metav1.LabelSelectorOpIn, Values: []string{"blue", "green"}},
+						{Key: "tier", Operator: metav1.LabelSelectorOpNotIn, Values: []string{"blue"}},
+					},
+				},
+			},
+			Status: kcmv1.StateManagementProviderStatus{Ready: true},
+		}
+		existingServiceSet := &kcmv1.ServiceSet{
+			Name: cdName, Namespace: cdNamespace,
+			Spec: kcmv1.ServiceSetSpec{
+				Cluster:  cdName,
+				Provider: kcmv1.ServiceSetProviderConfig{Name: oldProvider},
+			},
+		}
+
+		cl := newClient(cd, contradictoryProviderObj, existingServiceSet)
+		opReq := OperationRequisites{
+			ObjectKey:       client.ObjectKey{Namespace: cdNamespace, Name: cdName},
+			CD:              cd,
+			SystemNamespace: testSystemNamespace,
+		}
+
+		serviceSet, op, err := GetServiceSetWithOperation(t.Context(), cl, opReq)
+		require.ErrorIs(t, err, ErrProviderSwitchPending, "must fail rather than delete the old ServiceSet for a replacement the adapter's watch would never pick up")
+		require.Equal(t, kcmv1.ServiceSetOperationNone, op)
+		require.Equal(t, oldProvider, serviceSet.Spec.Provider.Name, "the old ServiceSet must be left in place")
+	})
+}
+
 func Test_FilterServiceDependencies_Order(t *testing.T) {
 	t.Parallel()
 
@@ -2563,8 +3674,12 @@ func Test_GetServiceSetWithOperation_DependencyOrder(t *testing.T) {
 			serviceSet := &kcmv1.ServiceSet{
 				Name:      cdName,
 				Namespace: cdNamespace,
-				Spec:      kcmv1.ServiceSetSpec{Cluster: cdName, Services: tc.spec},
-				Status:    kcmv1.ServiceSetStatus{Services: tc.status},
+				Spec: kcmv1.ServiceSetSpec{
+					Cluster:  cdName,
+					Provider: kcmv1.ServiceSetProviderConfig{Name: providerName},
+					Services: tc.spec,
+				},
+				Status: kcmv1.ServiceSetStatus{Services: tc.status},
 			}
 
 			objects := []client.Object{cd, provider, serviceSet}

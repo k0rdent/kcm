@@ -116,6 +116,7 @@ const (
 	ServiceSetOperationCreate ServiceSetOperation = "create"
 	ServiceSetOperationUpdate ServiceSetOperation = "update"
 	ServiceSetOperationNone   ServiceSetOperation = "none"
+	ServiceSetOperationDelete ServiceSetOperation = "delete"
 )
 
 // ServiceSetSpec defines the desired state of ServiceSet
@@ -133,7 +134,7 @@ type ServiceSetSpec struct {
 	// +required
 
 	// provider is the definition of the provider to use to deploy services defined in the ServiceSet.
-	Provider StateManagementProviderConfig `json:"provider,omitempty,omitzero"`
+	Provider ServiceSetProviderConfig `json:"provider,omitempty,omitzero"`
 	// +listType=atomic
 	// +optional
 	// +kubebuilder:validation:MinItems=0
@@ -150,7 +151,6 @@ type StateManagementProviderConfig struct {
 
 	// config is the provider-specific configuration applied to the produced objects.
 	Config *apiextv1.JSON `json:"config,omitempty"`
-	// +kubebuilder:validation:XValidation:rule="oldSelf == '' || self == oldSelf",message="Provider name is immutable once set"
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 
@@ -161,6 +161,31 @@ type StateManagementProviderConfig struct {
 	// selfManagement flag defines whether resources must be deployed to the management cluster itself.
 	// This field is ignored if set for ClusterDeployment.
 	SelfManagement bool `json:"selfManagement,omitempty"`
+}
+
+// +kubebuilder:validation:MinProperties=1
+
+// ServiceSetProviderConfig contains all the spec related to the state management provider
+// backing a ServiceSet. Unlike StateManagementProviderConfig, the provider name here is
+// immutable once set, since a ServiceSet is recreated rather than updated in place when its
+// ClusterDeployment or MultiClusterService resolves to a different provider.
+type ServiceSetProviderConfig struct {
+	// +optional
+
+	// config is the provider-specific configuration applied to the produced objects.
+	Config *apiextv1.JSON `json:"config,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="oldSelf == '' || self == oldSelf",message="Provider name is immutable once set"
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+
+	// name is the name of the [StateManagementProvider] object.
+	Name string `json:"name,omitempty"`
+	// +optional
+
+	// selfManagement flag defines whether resources must be deployed to the management cluster itself.
+	// This field is ignored if set for ClusterDeployment.
+	SelfManagement bool `json:"selfManagement,omitempty"` //nolint:kubeapilinter
 }
 
 type ServiceWithValues struct {

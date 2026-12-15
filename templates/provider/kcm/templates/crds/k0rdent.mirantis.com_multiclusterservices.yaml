@@ -436,9 +436,6 @@ spec:
                           description: name is the name of the [StateManagementProvider] object.
                           minLength: 1
                           type: string
-                          x-kubernetes-validations:
-                            - message: Provider name is immutable once set
-                              rule: oldSelf == '' || self == oldSelf
                         selfManagement:
                           description: |-
                             selfManagement flag defines whether resources must be deployed to the management cluster itself.
