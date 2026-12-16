@@ -1,7 +1,7 @@
 dependencies:
 - name: cert-manager
   repository: https://charts.jetstack.io
-  version: v1.20.2
+  version: v1.20.5
 - name: cluster-api-operator
   repository: https://kubernetes-sigs.github.io/cluster-api-operator
   version: 0.27.0
@@ -11,5 +11,5 @@ dependencies:
 - name: reloader
   repository: https://stakater.github.io/stakater-charts
   version: 2.2.8
-digest: sha256:a25812413200117dd30ee1f7d85a5ed814867faf091ce4c82c39767bae54010b
-generated: "2026-05-15T14:13:26.892193+02:00"
+digest: sha256:4c94a911a351736426695f732539e6390ce747bc6a13b7399150b4d7ca17ae26
+generated: "2026-12-15T12:03:16.025665-05:00"
