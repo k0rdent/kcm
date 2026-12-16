@@ -303,7 +303,7 @@ func (*MultiClusterServiceReconciler) setClustersCondition(ctx context.Context, 
 		Reason: kcmv1.SucceededReason,
 	}
 
-	// Keyed by clusterTargetKey (Kind/APIVersion/namespace/name), not namespace/name alone: the
+	// Keyed by clusterTargetKey (Kind/group/namespace/name), not namespace/name alone: the
 	// self-management pseudo-target is a SveltosCluster always named mgmt/mgmt, and a real,
 	// unrelated ClusterDeployment coincidentally also named mgmt in namespace mgmt may exist at
 	// the same time - a namespace/name-only key would let a blocked self-management entry wrongly
@@ -359,11 +359,14 @@ type blockedCluster struct {
 // named mgmt in namespace mgmt may exist at the same time - both count toward the readiness
 // denominator, so they must not collide into a single map entry.
 type clusterTargetKey struct {
-	kind, apiVersion, namespace, name string
+	kind, group, namespace, name string
 }
 
 func clusterTargetKeyFromRef(ref *corev1.ObjectReference) clusterTargetKey {
-	return clusterTargetKey{kind: ref.Kind, apiVersion: ref.APIVersion, namespace: ref.Namespace, name: ref.Name}
+	// The group and not the version: a reference written before an API version bump, as a
+	// ServiceSet status may still hold after an upgrade, is the same cluster.
+	group, _, _ := strings.Cut(ref.APIVersion, "/")
+	return clusterTargetKey{kind: ref.Kind, group: group, namespace: ref.Namespace, name: ref.Name}
 }
 
 // setDependencyReadyCondition updates the MultiClusterServiceDependencyReady condition, which

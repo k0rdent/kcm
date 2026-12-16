@@ -2885,3 +2885,46 @@ func Test_okToReconcileServiceSet_resolvesOncePerNamespace(t *testing.T) {
 		t.Fatalf("expected ServiceTemplate Gets per namespace %v, got %v", want, templateGets)
 	}
 }
+
+// Test_setMatchingClusters_referenceOfPreviousAPIVersion verifies that a ServiceSet status still
+// holding the cluster reference in the previous API version, as it does right after an upgrade,
+// and the blocked entry of the same cluster make one entry and not two.
+func Test_setMatchingClusters_referenceOfPreviousAPIVersion(t *testing.T) {
+	const (
+		cdName      = "test-cd"
+		cdNamespace = "test-ns"
+		credName    = "test-cred"
+	)
+
+	cd := &kcmv2.ClusterDeployment{
+		Name: cdName, Namespace: cdNamespace,
+		Spec: kcmv2.ClusterDeploymentSpec{Credential: credName},
+	}
+	cred := &kcmv1.Credential{Name: credName, Namespace: cdNamespace}
+
+	r := &MultiClusterServiceReconciler{
+		Client:          fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(cd, cred).Build(),
+		SystemNamespace: "kcm-system",
+		timeFunc:        func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) },
+	}
+
+	ref := func(gv string) *corev1.ObjectReference {
+		return &corev1.ObjectReference{Kind: kcmv1.ClusterDeploymentKind, Name: cdName, Namespace: cdNamespace, APIVersion: gv}
+	}
+	serviceSets := []kcmv1.ServiceSet{{
+		Status: kcmv1.ServiceSetStatus{Cluster: ref(kcmv1.GroupVersion.String()), Deployed: true},
+	}}
+	blocked := []blockedCluster{{ref: ref(kcmv2.GroupVersion.String()), msg: "waiting on dependency"}}
+
+	mcs := &kcmv2.MultiClusterService{Name: "mcs"}
+	if err := r.setMatchingClusters(t.Context(), mcs, serviceSets, blocked); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+
+	if len(mcs.Status.MatchingClusters) != 1 {
+		t.Fatalf("expected exactly one matchingClusters entry, got %d: %+v", len(mcs.Status.MatchingClusters), mcs.Status.MatchingClusters)
+	}
+	if got := mcs.Status.MatchingClusters[0]; got.Deployed || got.Reason != kcmv1.MultiClusterServiceDependencyNotReadyReason {
+		t.Errorf("expected the blocked entry to win, got: %+v", got)
+	}
+}
