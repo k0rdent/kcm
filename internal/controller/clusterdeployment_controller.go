@@ -183,17 +183,17 @@ func (r *ClusterDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if err != nil {
 		// A pause or resume of the services does not wait for the references
 		// making up the scope to be fixed. reconcileUpdate does it otherwise.
+		// Its failure is retried even if the scope error is not.
+		var syncErr error
 		if clusterDeployment.DeletionTimestamp.IsZero() && management.DeletionTimestamp.IsZero() {
-			if syncErr := r.syncServicesReconciliation(ctx, clusterDeployment); syncErr != nil {
-				err = errors.Join(err, syncErr)
-			}
+			syncErr = r.syncServicesReconciliation(ctx, clusterDeployment)
 		}
 		statusErr := r.updateStatus(ctx, oldCD, clusterDeployment, nil)
 		if errors.Is(err, errNoRetrigger) {
 			l.Error(err, "Failed to get cluster scope, will not retrigger")
-			return ctrl.Result{}, statusErr
+			return ctrl.Result{}, errors.Join(syncErr, statusErr)
 		}
-		return ctrl.Result{}, errors.Join(fmt.Errorf("failed to get cluster scope: %w", err), statusErr)
+		return ctrl.Result{}, errors.Join(fmt.Errorf("failed to get cluster scope: %w", err), syncErr, statusErr)
 	}
 
 	if !clusterDeployment.DeletionTimestamp.IsZero() {

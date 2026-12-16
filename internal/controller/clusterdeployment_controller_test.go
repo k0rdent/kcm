@@ -5580,3 +5580,54 @@ func Test_Reconcile_syncsServicesReconciliationWithoutClusterScope(t *testing.T)
 	g.Expect(cond).NotTo(BeNil(), "the ServicesPaused condition must be persisted on that path too")
 	g.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 }
+
+func Test_Reconcile_retriesServicesReconciliationOnNonRetriableScopeError(t *testing.T) {
+	const (
+		namespace = "ns"
+		cdName    = "cd"
+	)
+
+	// an invalid ClusterAuditPolicy, with the validation webhook disabled, makes the
+	// scope error non-retriable
+	cd := &kcmv1.ClusterDeployment{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv1.ClusterDeploymentSpec{
+			Credential:  "cred",
+			AuditPolicy: "invalid",
+			ServiceSpec: kcmv1.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+		},
+	}
+	invalidAuditPolicy := &kcmv1.ClusterAuditPolicy{
+		Namespace: namespace, Name: "invalid",
+		Spec: kcmv1.ClusterAuditPolicySpec{
+			Policy: kcmv1.Policy{Rules: []auditv1.PolicyRule{{Level: "wrong"}}},
+		},
+	}
+	ownServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(testscheme.Scheme).
+		WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, cd, invalidAuditPolicy, ownServiceSet,
+			&kcmv1.Credential{Namespace: namespace, Name: "cred"}).
+		WithStatusSubresource(&kcmv1.ClusterDeployment{}, &kcmv1.ServiceSet{}).
+		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(ctx context.Context, cl crclient.WithWatch, obj crclient.Object, patch crclient.Patch, opts ...crclient.PatchOption) error {
+				if _, ok := obj.(*kcmv1.ServiceSet); ok {
+					return errors.New("patch failed")
+				}
+				return cl.Patch(ctx, obj, patch, opts...)
+			},
+		}).
+		Build()
+	r := &ClusterDeploymentReconciler{MgmtClient: c, IsDisabledValidationWH: true}
+
+	g := NewWithT(t)
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: crclient.ObjectKeyFromObject(cd)})
+	g.Expect(err).To(MatchError(ContainSubstring("patch failed")),
+		"a failure to pause the ServiceSet must be retried even though the scope error is not")
+	g.Expect(err).NotTo(MatchError(errNoRetrigger))
+}
