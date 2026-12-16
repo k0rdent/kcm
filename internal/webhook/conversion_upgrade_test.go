@@ -106,6 +106,21 @@ spec:
     stopOnConflict: true
 `, `
 kind: MultiClusterService
+metadata: {name: edited}
+spec:
+  serviceSpec:
+    priority: 50
+    services: [{name: svc, namespace: ns, template: tpl}]
+`, `
+kind: ClusterDeployment
+metadata: {name: edited, namespace: ` + upgradeNS + `}
+spec:
+  template: tpl
+  serviceSpec:
+    priority: 50
+    services: [{name: svc, namespace: ns, template: tpl}]
+`, `
+kind: MultiClusterService
 metadata: {name: named}
 spec:
   serviceSpec:
@@ -259,6 +274,21 @@ spec:
 		g.Expect(priority).To(BeEquivalentTo(50))
 	})
 
+	for _, kind := range []string{mcs, kcmv1.ClusterDeploymentKind} {
+		t.Run("v1beta1 edit of the services of a legacy "+kind+" is accepted", func(t *testing.T) {
+			g := NewWithT(t)
+			obj := read(g, kind, legacyVersion, "edited")
+			services := []any{map[string]any{"name": "svc", "namespace": "ns", "template": "other"}}
+			g.Expect(unstructured.SetNestedSlice(obj.Object, services, "spec", "serviceSpec", "services")).To(Succeed())
+			g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+			g.Expect(serviceSpec(g, kind, "v1beta2", "edited")).To(MatchJSON(`{
+				"provider": {"config": {"priority": 50}},
+				"services": [{"name": "svc", "namespace": "ns", "template": "other"}]
+			}`))
+		})
+	}
+
 	// What the controller does on its first reconcile after the upgrade.
 	for _, kind := range []string{mcs, kcmv1.ClusterDeploymentKind} {
 		t.Run("status write stores "+kind+" as v1beta2 with the folded config", func(t *testing.T) {
@@ -295,9 +325,10 @@ func legacyCRD(crd *apiextv1.CustomResourceDefinition) *apiextv1.CustomResourceD
 	version := &old.Spec.Versions[0]
 	version.Storage, version.Deprecated, version.DeprecationWarning = true, false, nil
 
-	spec := version.Schema.OpenAPIV3Schema.Properties["spec"]
-	serviceSpec := spec.Properties["serviceSpec"]
-	serviceSpec.XValidations = nil
-	spec.Properties["serviceSpec"] = serviceSpec
+	fields := version.Schema.OpenAPIV3Schema.Properties["spec"].Properties["serviceSpec"].Properties
+	for name, field := range fields {
+		field.XValidations = nil
+		fields[name] = field
+	}
 	return old
 }

@@ -144,6 +144,9 @@ spec:
 
                         Deprecated: use .provider.config field to define provider-specific configuration.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field continueOnError is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: '!self'
                     driftExclusions:
                       description: |-
                         driftExclusions specifies specific configurations of resources to ignore for drift detection.
@@ -203,6 +206,9 @@ spec:
                       minItems: 0
                       type: array
                       x-kubernetes-list-type: atomic
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field driftExclusions is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: size(self) == 0
                     driftIgnore:
                       description: |-
                         driftIgnore specifies resources to ignore for drift detection.
@@ -251,6 +257,9 @@ spec:
                       minItems: 0
                       type: array
                       x-kubernetes-list-type: atomic
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field driftIgnore is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: size(self) == 0
                     policyRefs:
                       description: |-
                         policyRefs references all the ConfigMaps/Secrets/Flux Sources containing kubernetes resources
@@ -425,6 +434,9 @@ spec:
                       minItems: 0
                       type: array
                       x-kubernetes-list-type: atomic
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field policyRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: size(self) == 0
                     priority:
                       default: 100
                       description: |-
@@ -438,6 +450,9 @@ spec:
                       maximum: 2147483646
                       minimum: 1
                       type: integer
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field priority is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: self == 100
                     provider:
                       description: provider is the definition of the provider to use to deploy services.
                       minProperties: 1
@@ -464,6 +479,9 @@ spec:
 
                         Deprecated: use .provider.config field to define provider-specific configuration.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field reload is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: '!self'
                     services:
                       description: |-
                         services is a list of services created via ServiceTemplates
@@ -789,6 +807,9 @@ spec:
 
                         Deprecated: use .provider.config field to define provider-specific configuration.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field stopOnConflict is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: '!self'
                     syncMode:
                       default: Continuous
                       description: |-
@@ -801,6 +822,9 @@ spec:
                         - ContinuousWithDriftDetection
                         - DryRun
                       type: string
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field syncMode is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: self == 'Continuous'
                     templateResourceRefs:
                       description: |-
                         templateResourceRefs is a list of resources to collect from the management cluster,
@@ -893,10 +917,10 @@ spec:
                       minItems: 0
                       type: array
                       x-kubernetes-list-type: atomic
+                      x-kubernetes-validations:
+                        - message: 'the deprecated field templateResourceRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)'
+                          rule: size(self) == 0
                   type: object
-                  x-kubernetes-validations:
-                    - message: 'the deprecated fields syncMode, templateResourceRefs, policyRefs, driftIgnore, driftExclusions, priority, stopOnConflict, reload and continueOnError are no longer accepted: set them under provider.config (they are not part of v1beta2)'
-                      rule: (!has(self.syncMode) || self.syncMode == 'Continuous') && (!has(self.priority) || self.priority == 100) && (!has(self.templateResourceRefs) || size(self.templateResourceRefs) == 0) && (!has(self.policyRefs) || size(self.policyRefs) == 0) && (!has(self.driftIgnore) || size(self.driftIgnore) == 0) && (!has(self.driftExclusions) || size(self.driftExclusions) == 0) && (!has(self.stopOnConflict) || !self.stopOnConflict) && (!has(self.reload) || !self.reload) && (!has(self.continueOnError) || !self.continueOnError)
               type: object
             status:
               description: status describes the observed state

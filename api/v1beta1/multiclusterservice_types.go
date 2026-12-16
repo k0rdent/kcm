@@ -265,12 +265,13 @@ type ServiceHelmOptions struct {
 }
 
 // +kubebuilder:validation:MinProperties=0
-// +kubebuilder:validation:XValidation:rule="(!has(self.syncMode) || self.syncMode == 'Continuous') && (!has(self.priority) || self.priority == 100) && (!has(self.templateResourceRefs) || size(self.templateResourceRefs) == 0) && (!has(self.policyRefs) || size(self.policyRefs) == 0) && (!has(self.driftIgnore) || size(self.driftIgnore) == 0) && (!has(self.driftExclusions) || size(self.driftExclusions) == 0) && (!has(self.stopOnConflict) || !self.stopOnConflict) && (!has(self.reload) || !self.reload) && (!has(self.continueOnError) || !self.continueOnError)",message="the deprecated fields syncMode, templateResourceRefs, policyRefs, driftIgnore, driftExclusions, priority, stopOnConflict, reload and continueOnError are no longer accepted: set them under provider.config (they are not part of v1beta2)"
 
 // ServiceSpec contains all the spec related to deployment of services.
 //
 // v1beta2 drops the Sveltos-specific fields; a v1beta1 write that still sets one of them
 // (beyond the CRD defaults) is rejected by the schema, existing objects are converted.
+// The rules sit on the fields and not on the struct, so that a stored object keeps
+// accepting writes that leave its deprecated fields as they are.
 type ServiceSpec struct {
 	// +optional
 
@@ -278,6 +279,7 @@ type ServiceSpec struct {
 	Provider StateManagementProviderConfig `json:"provider,omitempty,omitzero"`
 	// +default="Continuous"
 	// +kubebuilder:validation:Enum:=OneTime;Continuous;ContinuousWithDriftDetection;DryRun
+	// +kubebuilder:validation:XValidation:rule="self == 'Continuous'",message="the deprecated field syncMode is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// syncMode specifies how services are synced in the target cluster.
@@ -295,6 +297,7 @@ type ServiceSpec struct {
 	// that could be installed on the target cluster.
 	Services []Service `json:"services,omitempty"`
 	// +listType=atomic
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field templateResourceRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -304,6 +307,7 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	TemplateResourceRefs []addoncontrollerv1beta1.TemplateResourceRef `json:"templateResourceRefs,omitempty"`
 	// +listType=atomic
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field policyRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -316,6 +320,7 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	PolicyRefs []addoncontrollerv1beta1.PolicyRef `json:"policyRefs,omitempty"`
 	// +listType=atomic
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field driftIgnore is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -324,6 +329,7 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	DriftIgnore []libsveltosv1beta1.PatchSelector `json:"driftIgnore,omitempty"`
 	// +listType=atomic
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field driftExclusions is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -334,6 +340,7 @@ type ServiceSpec struct {
 	// +default=100
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=2147483646
+	// +kubebuilder:validation:XValidation:rule="self == 100",message="the deprecated field priority is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// priority sets the priority for the services defined in this spec.
@@ -343,6 +350,7 @@ type ServiceSpec struct {
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	Priority int32 `json:"priority,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field stopOnConflict is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// stopOnConflict specifies what to do in case of a conflict.
@@ -352,12 +360,14 @@ type ServiceSpec struct {
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	StopOnConflict bool `json:"stopOnConflict,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field reload is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// reload is unsupported and will be rejected by the admission webhook if set to true.
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	Reload bool `json:"reload,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field continueOnError is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// continueOnError specifies if the services deployment should continue if an error occurs.
