@@ -99,6 +99,13 @@ spec:
     services: [{name: svc, namespace: ns, template: tpl}]
 `, `
 kind: MultiClusterService
+metadata: {name: status}
+spec:
+  serviceSpec:
+    priority: 50
+    stopOnConflict: true
+`, `
+kind: MultiClusterService
 metadata: {name: named}
 spec:
   serviceSpec:
@@ -251,6 +258,30 @@ spec:
 		priority, _, _ = unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "provider", "config", "priority")
 		g.Expect(priority).To(BeEquivalentTo(50))
 	})
+
+	// What the controller does on its first reconcile after the upgrade.
+	for _, kind := range []string{mcs, kcmv1.ClusterDeploymentKind} {
+		t.Run("status write stores "+kind+" as v1beta2 with the folded config", func(t *testing.T) {
+			g := NewWithT(t)
+			name := "status"
+			if kind == kcmv1.ClusterDeploymentKind {
+				name = "folded"
+			}
+			priority := func(version string, path ...string) int64 {
+				v, _, _ := unstructured.NestedInt64(read(g, kind, version, name).Object, append([]string{"spec", "serviceSpec"}, path...)...)
+				return v
+			}
+			g.Expect(priority(legacyVersion, "priority")).To(BeEquivalentTo(50))
+
+			obj := read(g, kind, "v1beta2", name)
+			g.Expect(unstructured.SetNestedField(obj.Object, int64(1), "status", "observedGeneration")).To(Succeed())
+			g.Expect(cl.Status().Update(ctx, obj)).To(Succeed())
+
+			g.Expect(priority(legacyVersion, "priority")).NotTo(BeEquivalentTo(50))
+			g.Expect(priority(legacyVersion, "provider", "config", "priority")).To(BeEquivalentTo(50))
+			g.Expect(priority("v1beta2", "provider", "config", "priority")).To(BeEquivalentTo(50))
+		})
+	}
 }
 
 // legacyCRD turns a current CRD into what a release before v1beta2 installed:
