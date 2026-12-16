@@ -16,10 +16,12 @@ package sveltos
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/stretchr/testify/require"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -1505,4 +1507,19 @@ func compareStates(t *testing.T, description string, expected, actual []kcmv1.Se
 	}
 
 	require.ElementsMatch(t, expectedProjected, actualProjected, description)
+}
+
+// A ServiceSet without a provider config, and one with an empty config, must end on the
+// tier of the default priority, not on the tier Sveltos picks when none is set.
+func Test_buildProfileSpec_defaultTier(t *testing.T) {
+	for name, config := range map[string]*apiextv1.JSON{
+		"nil config":   nil,
+		"empty config": {Raw: []byte(`{}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec, err := buildProfileSpec(config)
+			require.NoError(t, err)
+			require.Equal(t, int32(math.MaxInt32-100), spec.Tier)
+		})
+	}
 }
