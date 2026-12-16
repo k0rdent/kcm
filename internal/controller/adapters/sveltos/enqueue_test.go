@@ -18,9 +18,15 @@ import (
 	"testing"
 	"time"
 
+	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 )
 
 // TestEnqueueState_FirstSightEnqueuesAndSeedsRV asserts that a fresh
@@ -192,4 +198,41 @@ func TestPruneEnqueueStates_DropsUnseen(t *testing.T) {
 	_, droppedOK := enqueueStates.entries[dropped]
 	assert.True(t, keptOK, "seen entry must survive prune")
 	assert.False(t, droppedOK, "unseen entry must be dropped")
+}
+
+// TestEnqueueClusterSummary_TerminatingPausedProfile asserts that a ServiceSet whose
+// paused Profile is being deleted is enqueued, even though there is no ClusterSummary
+// change to notice, so that the pause keeping sveltos from finalizing it gets removed.
+func TestEnqueueClusterSummary_TerminatingPausedProfile(t *testing.T) {
+	const holdFinalizer = "test.k0rdent.mirantis.com/hold"
+	paused := map[string]string{addoncontrollerv1beta1.ProfilePausedAnnotation: "true"}
+	now := metav1.Now()
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcmv1.AddToScheme(scheme))
+	require.NoError(t, addoncontrollerv1beta1.AddToScheme(scheme))
+
+	// with no cluster set, the Profile is read with the management client
+	newServiceSet := func(name string) *kcmv1.ServiceSet {
+		return &kcmv1.ServiceSet{Name: name, Namespace: "ns"}
+	}
+	// none of them has a ClusterSummary, which would otherwise be what gets them enqueued
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		newServiceSet("terminating-paused"),
+		&addoncontrollerv1beta1.Profile{
+			Name: "terminating-paused", Namespace: "ns", Annotations: paused,
+			Finalizers: []string{holdFinalizer}, DeletionTimestamp: &now,
+		},
+		newServiceSet("terminating"),
+		&addoncontrollerv1beta1.Profile{
+			Name: "terminating", Namespace: "ns", Finalizers: []string{holdFinalizer}, DeletionTimestamp: &now,
+		},
+		newServiceSet("paused"),
+		&addoncontrollerv1beta1.Profile{Name: "paused", Namespace: "ns", Annotations: paused},
+	).Build()
+
+	enqueued, err := enqueueClusterSummary(cl, "")(t.Context())
+	require.NoError(t, err)
+	require.Len(t, enqueued, 1)
+	assert.Equal(t, "terminating-paused", enqueued[0].Name)
 }

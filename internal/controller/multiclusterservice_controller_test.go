@@ -1038,6 +1038,187 @@ var _ = Describe("MultiClusterService Controller", func() {
 			}, 2*time.Second, 100*time.Millisecond).Should(Succeed())
 		})
 
+		It("should pause and resume a ServiceSet kept on a cluster that no longer matches", func() {
+			multiClusterServiceReconciler := &MultiClusterServiceReconciler{
+				Client:          mgrClient,
+				timeFunc:        func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) },
+				SystemNamespace: testSystemNamespace,
+			}
+			reconcileMCS := func(g Gomega) {
+				_, err := multiClusterServiceReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: multiClusterServiceRef})
+				g.Expect(err).NotTo(HaveOccurred())
+			}
+			setReconciliation := func(reconciliation kcmv1.ServicesReconciliation) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					g.Expect(k8sClient.Get(ctx, multiClusterServiceRef, multiClusterService)).To(Succeed())
+					multiClusterService.Spec.ServiceSpec.Reconciliation = reconciliation
+					g.Expect(k8sClient.Update(ctx, multiClusterService)).To(Succeed())
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					observed := &kcmv1.MultiClusterService{}
+					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observed)).To(Succeed())
+					g.Expect(observed.Spec.ServiceSpec.Reconciliation).To(Equal(reconciliation))
+				}).Should(Succeed())
+			}
+
+			By("reconciling MultiClusterService to create the initial ServiceSet")
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, &serviceSet)).NotTo(HaveOccurred())
+			}).Should(Succeed())
+
+			By("keeping the ServiceSet while the ClusterDeployment stops matching")
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, multiClusterServiceRef, multiClusterService)).To(Succeed())
+				multiClusterService.Spec.KeepServicesOnSelectorMismatch = true
+				g.Expect(k8sClient.Update(ctx, multiClusterService)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				fresh := &kcmv1.ClusterDeployment{}
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), fresh)).To(Succeed())
+				delete(fresh.Labels, "test")
+				g.Expect(k8sClient.Update(ctx, fresh)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				observedMCS := &kcmv1.MultiClusterService{}
+				g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observedMCS)).To(Succeed())
+				g.Expect(observedMCS.Spec.KeepServicesOnSelectorMismatch).To(BeTrue())
+				observedCD := &kcmv1.ClusterDeployment{}
+				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(&clusterDeployment), observedCD)).To(Succeed())
+				g.Expect(observedCD.Labels).NotTo(HaveKey("test"))
+			}).Should(Succeed())
+
+			By("pausing the MultiClusterService: the kept ServiceSet is paused too")
+			setReconciliation(kcmv1.ServicesReconciliationPaused)
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				g.Expect(fresh.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationPaused))
+			}).Should(Succeed())
+
+			By("reporting the kept ServiceSet once the adapter reports it paused")
+			Eventually(func(g Gomega) {
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				apimeta.SetStatusCondition(&fresh.Status.Conditions, metav1.Condition{
+					Type:   kcmv1.PausedCondition,
+					Status: metav1.ConditionTrue,
+					Reason: kcmv1.PausedReason,
+				})
+				g.Expect(k8sClient.Status().Update(ctx, fresh)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				fresh := &kcmv1.MultiClusterService{}
+				g.Expect(k8sClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
+				g.Expect(apimeta.IsStatusConditionTrue(fresh.Status.Conditions, kcmv1.ServicesPausedCondition)).To(BeTrue())
+			}).Should(Succeed())
+
+			By("resuming the MultiClusterService: the kept ServiceSet is resumed too")
+			setReconciliation(kcmv1.ServicesReconciliationActive)
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				g.Expect(fresh.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationActive))
+			}).Should(Succeed())
+		})
+
+		It("should keep ServicesPaused up to date while service template validation fails", func() {
+			multiClusterServiceReconciler := &MultiClusterServiceReconciler{
+				Client:          mgrClient,
+				timeFunc:        func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) },
+				SystemNamespace: testSystemNamespace,
+			}
+			reconcileMCS := func(g Gomega) {
+				_, err := multiClusterServiceReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: multiClusterServiceRef})
+				g.Expect(err).NotTo(HaveOccurred())
+			}
+			updateMCS := func(mutate func(*kcmv1.MultiClusterService)) {
+				GinkgoHelper()
+				var generation int64
+				Eventually(func(g Gomega) {
+					g.Expect(k8sClient.Get(ctx, multiClusterServiceRef, multiClusterService)).To(Succeed())
+					mutate(multiClusterService)
+					g.Expect(k8sClient.Update(ctx, multiClusterService)).To(Succeed())
+					generation = multiClusterService.Generation
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					observed := &kcmv1.MultiClusterService{}
+					g.Expect(mgrClient.Get(ctx, multiClusterServiceRef, observed)).To(Succeed())
+					g.Expect(observed.Generation).To(Equal(generation))
+				}).Should(Succeed())
+			}
+			servicesPaused := func(g Gomega) *metav1.Condition {
+				fresh := &kcmv1.MultiClusterService{}
+				g.Expect(k8sClient.Get(ctx, multiClusterServiceRef, fresh)).To(Succeed())
+				g.Expect(apimeta.IsStatusConditionFalse(fresh.Status.Conditions, kcmv1.ServicesReferencesValidationCondition)).To(BeTrue(),
+					"service template validation must be failing")
+				return apimeta.FindStatusCondition(fresh.Status.Conditions, kcmv1.ServicesPausedCondition)
+			}
+
+			By("reconciling MultiClusterService to create the initial ServiceSet")
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, &serviceSet)).NotTo(HaveOccurred())
+			}).Should(Succeed())
+
+			By("pausing the MultiClusterService while referencing a missing ServiceTemplate")
+			updateMCS(func(mcs *kcmv1.MultiClusterService) {
+				mcs.Spec.ServiceSpec.Reconciliation = kcmv1.ServicesReconciliationPaused
+				mcs.Spec.ServiceSpec.Services[0].Template = "missing-service-template"
+			})
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				g.Expect(fresh.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationPaused))
+				g.Expect(fresh.Spec.Services[0].Template).NotTo(Equal("missing-service-template"),
+					"the invalid spec must not have reached the ServiceSet")
+			}).Should(Succeed())
+
+			By("reporting the ServiceSet once the adapter reports it paused")
+			Eventually(func(g Gomega) {
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				apimeta.SetStatusCondition(&fresh.Status.Conditions, metav1.Condition{
+					Type:   kcmv1.PausedCondition,
+					Status: metav1.ConditionTrue,
+					Reason: kcmv1.PausedReason,
+				})
+				g.Expect(k8sClient.Status().Update(ctx, fresh)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				cond := servicesPaused(g)
+				g.Expect(cond).NotTo(BeNil())
+				g.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+			}).Should(Succeed())
+
+			By("dropping the condition once the adapter reports the ServiceSet resumed")
+			updateMCS(func(mcs *kcmv1.MultiClusterService) {
+				mcs.Spec.ServiceSpec.Reconciliation = kcmv1.ServicesReconciliationActive
+			})
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				fresh := &kcmv1.ServiceSet{}
+				g.Expect(k8sClient.Get(ctx, serviceSetKey, fresh)).To(Succeed())
+				g.Expect(fresh.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationActive))
+				apimeta.SetStatusCondition(&fresh.Status.Conditions, metav1.Condition{
+					Type:   kcmv1.PausedCondition,
+					Status: metav1.ConditionFalse,
+					Reason: kcmv1.NotPausedReason,
+				})
+				g.Expect(k8sClient.Status().Update(ctx, fresh)).To(Succeed())
+			}).Should(Succeed())
+			Eventually(func(g Gomega) {
+				reconcileMCS(g)
+				g.Expect(servicesPaused(g)).To(BeNil())
+			}).Should(Succeed())
+		})
+
 		It("should preserve ServiceSet when ClusterSelector is cleared and KeepServicesOnSelectorMismatch is set", func() {
 			multiClusterServiceReconciler := &MultiClusterServiceReconciler{
 				Client:          mgrClient,
