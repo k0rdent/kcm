@@ -1,0 +1,272 @@
+// Copyright 2026
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package webhook
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/go-logr/logr"
+	. "github.com/onsi/gomega"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/yaml"
+
+	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
+	"github.com/K0rdent/kcm/test/util/crds"
+)
+
+const (
+	legacyVersion = "v1beta1"
+	upgradeNS     = "default"
+)
+
+// TestUpgradeOfLegacyObjects stores objects under a CRD that only knows v1beta1,
+// as a release before v1beta2 did, then installs the current CRDs over it: the
+// objects written with the deprecated serviceSpec fields must stay readable and
+// writable in both versions.
+func TestUpgradeOfLegacyObjects(t *testing.T) {
+	g := NewWithT(t)
+	logf.SetLogger(logr.Discard())
+
+	chartCRDs, err := crds.Load(filepath.Join("..", "..", "templates", "provider", "kcm", "templates", "crds"))
+	g.Expect(err).NotTo(HaveOccurred())
+	current := make(map[string]*apiextv1.CustomResourceDefinition)
+	var legacy []*apiextv1.CustomResourceDefinition
+	for _, crd := range chartCRDs {
+		if crd.Name == "clusterdeployments.k0rdent.mirantis.com" || crd.Name == "multiclusterservices.k0rdent.mirantis.com" {
+			current[crd.Name] = crd
+			legacy = append(legacy, legacyCRD(crd))
+		}
+	}
+	g.Expect(legacy).To(HaveLen(2))
+
+	env := &envtest.Environment{CRDs: legacy}
+	cfg, err := env.Start()
+	g.Expect(err).NotTo(HaveOccurred())
+	t.Cleanup(func() { _ = env.Stop() })
+
+	scheme := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(apiextv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
+
+	cl, err := client.New(cfg, client.Options{Scheme: scheme})
+	g.Expect(err).NotTo(HaveOccurred())
+	ctx := t.Context()
+
+	for _, manifest := range []string{`
+kind: MultiClusterService
+metadata: {name: folded}
+spec:
+  serviceSpec:
+    syncMode: OneTime
+    priority: 50
+    stopOnConflict: true
+    continueOnError: true
+    reload: true
+    driftExclusions: [{paths: [/spec/replicas]}]
+    services: [{name: svc, namespace: ns, template: tpl}]
+`, `
+kind: MultiClusterService
+metadata: {name: named}
+spec:
+  serviceSpec:
+    provider: {name: other}
+    priority: 50
+`, `
+kind: MultiClusterService
+metadata: {name: configured}
+spec:
+  serviceSpec:
+    provider: {config: {priority: 10}}
+    stopOnConflict: true
+`, `
+kind: MultiClusterService
+metadata: {name: defaults}
+spec:
+  serviceSpec:
+    services: [{name: svc, namespace: ns, template: tpl}]
+`, `
+kind: ClusterDeployment
+metadata: {name: folded, namespace: ` + upgradeNS + `}
+spec:
+  template: tpl
+  serviceSpec:
+    priority: 50
+`} {
+		obj := new(unstructured.Unstructured)
+		g.Expect(yaml.Unmarshal([]byte(manifest), &obj.Object)).To(Succeed())
+		obj.SetAPIVersion(kcmv1.GroupVersion.Group + "/" + legacyVersion)
+		g.Expect(cl.Create(ctx, obj)).To(Succeed())
+	}
+
+	// The upgrade: the webhook server of the new build, then its CRDs.
+	opts := &env.WebhookInstallOptions
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme: scheme,
+		WebhookServer: webhook.NewServer(webhook.Options{
+			Host:    opts.LocalServingHost,
+			Port:    opts.LocalServingPort,
+			CertDir: opts.LocalServingCertDir,
+		}),
+		Metrics: metricsserver.Options{BindAddress: "0"},
+	})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect((&ClusterDeploymentValidator{}).SetupWebhookWithManager(mgr)).To(Succeed())
+	g.Expect((&MultiClusterServiceValidator{}).SetupWebhookWithManager(mgr)).To(Succeed())
+	mgrCtx, stop := context.WithCancel(ctx)
+	t.Cleanup(stop)
+	go func() { _ = mgr.Start(mgrCtx) }()
+
+	for name, crd := range current {
+		installed := new(apiextv1.CustomResourceDefinition)
+		g.Expect(cl.Get(ctx, client.ObjectKey{Name: name}, installed)).To(Succeed())
+		installed.Spec = *crd.Spec.DeepCopy()
+		installed.Spec.Conversion = &apiextv1.CustomResourceConversion{
+			Strategy: apiextv1.WebhookConverter,
+			Webhook: &apiextv1.WebhookConversion{
+				ClientConfig: &apiextv1.WebhookClientConfig{
+					URL:      new("https://" + net.JoinHostPort(opts.LocalServingHost, strconv.Itoa(opts.LocalServingPort)) + "/convert"),
+					CABundle: opts.LocalServingCAData,
+				},
+				ConversionReviewVersions: []string{"v1"},
+			},
+		}
+		g.Expect(cl.Update(ctx, installed)).To(Succeed())
+	}
+
+	// read returns the object as served in that version.
+	read := func(g Gomega, kind, version, name string) *unstructured.Unstructured {
+		obj := new(unstructured.Unstructured)
+		obj.SetGroupVersionKind(schema.GroupVersionKind{Group: kcmv1.GroupVersion.Group, Version: version, Kind: kind})
+		key := client.ObjectKey{Name: name}
+		if kind == kcmv1.ClusterDeploymentKind {
+			key.Namespace = upgradeNS
+		}
+		g.Expect(cl.Get(ctx, key, obj)).To(Succeed())
+		return obj
+	}
+	serviceSpec := func(g Gomega, kind, version, name string) string {
+		spec, _, err := unstructured.NestedMap(read(g, kind, version, name).Object, "spec", "serviceSpec")
+		g.Expect(err).NotTo(HaveOccurred())
+		raw, err := json.Marshal(spec)
+		g.Expect(err).NotTo(HaveOccurred())
+		return string(raw)
+	}
+
+	const mcs = kcmv1.MultiClusterServiceKind
+	// The new CRD is served a moment after its update.
+	g.Eventually(func(g Gomega) { read(g, mcs, "v1beta2", "defaults") }).Should(Succeed())
+
+	t.Run("deprecated fields are folded into provider.config", func(t *testing.T) {
+		g := NewWithT(t)
+		// reload is dropped, it was never honoured.
+		g.Expect(serviceSpec(g, mcs, "v1beta2", "folded")).To(MatchJSON(`{
+			"provider": {"config": {
+				"syncMode": "OneTime", "priority": 50, "stopOnConflict": true, "continueOnError": true,
+				"driftExclusions": [{"paths": ["/spec/replicas"]}]
+			}},
+			"services": [{"name": "svc", "namespace": "ns", "template": "tpl"}]
+		}`))
+		g.Expect(serviceSpec(g, kcmv1.ClusterDeploymentKind, "v1beta2", "folded")).To(MatchJSON(`{"provider": {"config": {"priority": 50}}}`))
+	})
+
+	t.Run("deprecated fields the old code ignored are dropped", func(t *testing.T) {
+		g := NewWithT(t)
+		g.Expect(serviceSpec(g, mcs, "v1beta2", "named")).To(MatchJSON(`{"provider": {"name": "other"}}`))
+		g.Expect(serviceSpec(g, mcs, "v1beta2", "configured")).To(MatchJSON(`{"provider": {"config": {"priority": 10}}}`))
+	})
+
+	t.Run("CRD defaults make no provider.config", func(t *testing.T) {
+		g := NewWithT(t)
+		stored := read(g, mcs, legacyVersion, "defaults")
+		syncMode, _, _ := unstructured.NestedString(stored.Object, "spec", "serviceSpec", "syncMode")
+		g.Expect(syncMode).To(Equal("Continuous"))
+		priority, _, _ := unstructured.NestedInt64(stored.Object, "spec", "serviceSpec", "priority")
+		g.Expect(priority).To(BeEquivalentTo(100))
+
+		_, found, _ := unstructured.NestedMap(read(g, mcs, "v1beta2", "defaults").Object, "spec", "serviceSpec", "provider", "config")
+		g.Expect(found).To(BeFalse())
+	})
+
+	t.Run("v1beta1 serves the stored object until it is written", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := read(g, mcs, legacyVersion, "folded")
+		priority, _, _ := unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "priority")
+		g.Expect(priority).To(BeEquivalentTo(50))
+		_, found, _ := unstructured.NestedMap(obj.Object, "spec", "serviceSpec", "provider", "config")
+		g.Expect(found).To(BeFalse())
+	})
+
+	t.Run("v1beta1 write of a deprecated field is rejected", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := read(g, mcs, legacyVersion, "folded")
+		g.Expect(unstructured.SetNestedField(obj.Object, int64(60), "spec", "serviceSpec", "priority")).To(Succeed())
+		err := cl.Update(ctx, obj)
+		g.Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
+		g.Expect(err.Error()).To(ContainSubstring("no longer accepted"))
+	})
+
+	t.Run("v1beta1 write that leaves the deprecated fields alone stores v1beta2", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := read(g, mcs, legacyVersion, "folded")
+		obj.SetLabels(map[string]string{"touched": "true"})
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+		// Stored as v1beta2 now, so the v1beta1 view is a conversion of it.
+		obj = read(g, mcs, legacyVersion, "folded")
+		priority, _, _ := unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "priority")
+		g.Expect(priority).NotTo(BeEquivalentTo(50))
+		priority, _, _ = unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "provider", "config", "priority")
+		g.Expect(priority).To(BeEquivalentTo(50))
+	})
+}
+
+// legacyCRD turns a current CRD into what a release before v1beta2 installed:
+// v1beta1 alone, stored, with the deprecated serviceSpec fields still accepted.
+func legacyCRD(crd *apiextv1.CustomResourceDefinition) *apiextv1.CustomResourceDefinition {
+	old := crd.DeepCopy()
+	old.Spec.Conversion = nil
+	old.Spec.Versions = slices.DeleteFunc(old.Spec.Versions, func(v apiextv1.CustomResourceDefinitionVersion) bool {
+		return v.Name != legacyVersion
+	})
+	version := &old.Spec.Versions[0]
+	version.Storage, version.Deprecated, version.DeprecationWarning = true, false, nil
+
+	spec := version.Schema.OpenAPIV3Schema.Properties["spec"]
+	serviceSpec := spec.Properties["serviceSpec"]
+	serviceSpec.XValidations = nil
+	spec.Properties["serviceSpec"] = serviceSpec
+	return old
+}
