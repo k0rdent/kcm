@@ -310,6 +310,11 @@ spec:
 			g.Expect(priority(legacyVersion, "priority")).NotTo(BeEquivalentTo(50))
 			g.Expect(priority(legacyVersion, "provider", "config", "priority")).To(BeEquivalentTo(50))
 			g.Expect(priority("v1beta2", "provider", "config", "priority")).To(BeEquivalentTo(50))
+
+			// Holds without validation ratcheting too: nothing deprecated is left to trip over.
+			obj = read(g, kind, legacyVersion, name)
+			obj.SetLabels(map[string]string{"touched": "true"})
+			g.Expect(cl.Update(ctx, obj)).To(Succeed())
 		})
 	}
 }
