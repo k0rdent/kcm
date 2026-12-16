@@ -25,6 +25,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	libsveltosv1beta1 "github.com/projectsveltos/libsveltos/api/v1beta1"
 	corev1 "k8s.io/api/core/v1"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1150,6 +1151,11 @@ func StateManagementProviderConfigFromServiceSpec(serviceSpec kcmv2.ServiceSpec)
 	providerConfig := *serviceSpec.Provider.DeepCopy()
 	if providerConfig.Name == "" {
 		providerConfig.Name = kubeutil.DefaultStateManagementProvider
+		// v1beta1 built a config out of its defaulted fields here; a named provider without
+		// a config never got one, and the adapter treats the two differently.
+		if providerConfig.Config == nil {
+			providerConfig.Config = &apiextv1.JSON{Raw: []byte("{}")}
+		}
 	}
 	return providerConfig
 }

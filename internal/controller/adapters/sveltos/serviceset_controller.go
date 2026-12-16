@@ -70,6 +70,7 @@ const (
 )
 
 var (
+	errEmptyConfig                  = errors.New("empty config")
 	errBuildProfileFromConfigFailed = errors.New("failed to build profile from config")
 	errBuildHelmChartsFailed        = errors.New("failed to build helm charts")
 	errBuildKustomizationRefsFailed = errors.New("failed to build kustomization refs")
@@ -949,7 +950,7 @@ func (r *ServiceSetReconciler) profileSpec(ctx context.Context, rgnClient client
 	}
 
 	spec, err := buildProfileSpec(serviceSet.Spec.Provider.Config)
-	if err != nil {
+	if err != nil && !errors.Is(err, errEmptyConfig) {
 		return nil, errors.Join(errBuildProfileFromConfigFailed, err)
 	}
 	spec.ClusterSelector = clusterSelector
@@ -1668,13 +1669,13 @@ func convertHelmOptions(options *kcmv1.ServiceHelmOptions) *addoncontrollerv1bet
 // configuration.
 func buildProfileSpec(config *apiextv1.JSON) (*addoncontrollerv1beta1.Spec, error) {
 	spec := new(addoncontrollerv1beta1.Spec)
+	if config == nil {
+		return spec, errEmptyConfig
+	}
 	params := new(profileConfig)
-	// No config means the defaults: in particular the default priority, whose tier is
-	// MaxInt32-100, not the Sveltos default tier 100 applyProfileSpecDefaults would pick.
-	if config != nil {
-		if err := json.Unmarshal(config.Raw, params); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
-		}
+	err := json.Unmarshal(config.Raw, params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal raw config to profile configuration: %w", err)
 	}
 
 	tier, err := priorityToTier(pointerutil.Deref(params.Priority, int32(defaultTier)))

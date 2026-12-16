@@ -1362,7 +1362,10 @@ func TestUtil_StateManagementProviderConfigFromServiceSpec(t *testing.T) {
 	}{
 		{
 			description: "neither provider name nor config is set",
-			want:        kcmv1.StateManagementProviderConfig{Name: kubeutil.DefaultStateManagementProvider},
+			want: kcmv1.StateManagementProviderConfig{
+				Name:   kubeutil.DefaultStateManagementProvider,
+				Config: &apiextv1.JSON{Raw: []byte("{}")},
+			},
 		},
 		{
 			description: "provider name is not set, config is set",
