@@ -44,6 +44,11 @@ var errClusterUpgradeForbidden = errors.New("cluster upgrade is forbidden")
 
 func (v *ClusterDeploymentValidator) SetupWebhookWithManager(mgr ctrl.Manager) error {
 	v.Client = mgr.GetClient()
+	if err := ctrl.NewWebhookManagedBy(mgr, &kcmv1.ClusterDeployment{}).
+		WithDefaulter(legacyClusterDeploymentDefaulter{v}).
+		Complete(); err != nil {
+		return err
+	}
 	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.ClusterDeployment{}).
 		WithValidator(v).
 		WithDefaulter(v).
@@ -236,6 +241,31 @@ func (v *ClusterDeploymentValidator) Default(ctx context.Context, clusterDeploym
 	clusterDeployment.Spec.DryRun = true
 	clusterDeployment.Spec.Config = &apiextv1.JSON{Raw: template.Status.Config.Raw}
 
+	return nil
+}
+
+// legacyClusterDeploymentDefaulter defaults a v1beta1 ClusterDeployment in its own version.
+// Sent to the v1beta2 webhook, a mutated object comes back converted: its deprecated
+// serviceSpec fields are folded away before the v1beta1 schema gets to reject them.
+type legacyClusterDeploymentDefaulter struct {
+	v *ClusterDeploymentValidator
+}
+
+var _ admission.Defaulter[*kcmv1.ClusterDeployment] = legacyClusterDeploymentDefaulter{}
+
+func (d legacyClusterDeploymentDefaulter) Default(ctx context.Context, legacy *kcmv1.ClusterDeployment) error {
+	cd := &kcmv2.ClusterDeployment{
+		ObjectMeta: legacy.ObjectMeta,
+		Spec: kcmv2.ClusterDeploymentSpec{
+			Config:   legacy.Spec.Config,
+			Template: legacy.Spec.Template,
+			DryRun:   legacy.Spec.DryRun,
+		},
+	}
+	if err := d.v.Default(ctx, cd); err != nil {
+		return err
+	}
+	legacy.Spec.Config, legacy.Spec.DryRun = cd.Spec.Config, cd.Spec.DryRun
 	return nil
 }
 

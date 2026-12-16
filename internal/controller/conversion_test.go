@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
@@ -73,5 +74,48 @@ var _ = Describe("MultiClusterService conversion", func() {
 		err := k8sClient.Create(ctx, legacy)
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
 		Expect(err.Error()).To(ContainSubstring("no longer accepted"))
+	})
+})
+
+var _ = Describe("ClusterDeployment conversion", func() {
+	// The defaulter fills the config from the template; that mutation must not let the
+	// deprecated field through the v1beta1 schema.
+	It("should reject a v1beta1 object that sets a deprecated field and gets its config defaulted", func() {
+		template := ensureClusterTemplate(metav1.NamespaceDefault, "conversion-chart")
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(template), template)).To(Succeed())
+		template.Status.Config = &apiextv1.JSON{Raw: []byte(`{"foo":"bar"}`)}
+		template.Status.Valid = true
+		Expect(k8sClient.Status().Update(ctx, template)).To(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(template), template)).To(Succeed())
+			g.Expect(template.Status.Config).NotTo(BeNil())
+		}).Should(Succeed())
+
+		legacy := &kcmv1.ClusterDeployment{
+			Name: "conversion-cd", Namespace: metav1.NamespaceDefault,
+			Spec: kcmv1.ClusterDeploymentSpec{
+				Template:    template.Name,
+				ServiceSpec: kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // the rejection of the deprecated field is under test
+			},
+		}
+		err := k8sClient.Create(ctx, legacy)
+		if err == nil {
+			Expect(k8sClient.Delete(ctx, legacy)).To(Succeed())
+		}
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
+		Expect(err.Error()).To(ContainSubstring("no longer accepted"))
+
+		By("still defaulting a v1beta1 object without the deprecated fields")
+		legacy = &kcmv1.ClusterDeployment{
+			Name: "conversion-cd", Namespace: metav1.NamespaceDefault,
+			Spec: kcmv1.ClusterDeploymentSpec{Template: template.Name},
+		}
+		Expect(k8sClient.Create(ctx, legacy)).To(Succeed())
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, legacy))).To(Succeed())
+		})
+		Expect(legacy.Spec.DryRun).To(BeTrue())
+		Expect(legacy.Spec.Config).NotTo(BeNil())
+		Expect(legacy.Spec.Config.Raw).To(MatchJSON(`{"foo":"bar"}`))
 	})
 })
