@@ -30,11 +30,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
 const (
@@ -427,4 +429,56 @@ func Test_aggregateCapiConditions_rolloutUnknown(t *testing.T) {
 	_, err := (&ClusterDeploymentReconciler{APIReader: cl}).aggregateCapiConditions(t.Context(), &clusterScope{cd: cd, rgnClient: cl})
 	g.Expect(err).To(MatchError(ContainSubstring("failed to list Machines: boom")))
 	g.Expect(apimeta.IsStatusConditionFalse(cd.Status.Conditions, kcmv1.CAPIClusterSummaryCondition)).To(BeTrue())
+}
+
+func Test_Reconcile_notReadyForGenerationNotReconciled(t *testing.T) {
+	t.Parallel()
+
+	ready := func(typ string) metav1.Condition {
+		return metav1.Condition{Type: typ, Status: metav1.ConditionTrue, Reason: kcmv1.SucceededReason, ObservedGeneration: 1}
+	}
+
+	tests := map[string]struct {
+		mutate     func(*kcmv1.ClusterDeployment)
+		wantStatus metav1.ConditionStatus
+	}{
+		"changed since the HelmRelease was reconciled": {
+			mutate:     func(cd *kcmv1.ClusterDeployment) { cd.Generation = 2 },
+			wantStatus: metav1.ConditionUnknown,
+		},
+		"not changed": {
+			mutate:     func(cd *kcmv1.ClusterDeployment) { cd.Generation = 1 },
+			wantStatus: metav1.ConditionTrue,
+		},
+		"dry run, which reconciles no HelmRelease": {
+			mutate:     func(cd *kcmv1.ClusterDeployment) { cd.Generation, cd.Spec.DryRun = 2, true },
+			wantStatus: metav1.ConditionTrue,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := NewWithT(t)
+
+			cd := newClusterDeployment(t, "a", tc.mutate)
+			cd.Status.Conditions = []metav1.Condition{ready(kcmv1.HelmReleaseReadyCondition), ready(kcmv1.CAPIClusterSummaryCondition), ready(kcmv1.ReadyCondition)}
+			// the missing Region ends the reconcile before it gets to the HelmRelease
+			cl := fake.NewClientBuilder().WithScheme(testscheme.Scheme).
+				WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, newCredential(t, "a", "gone"), cd).
+				WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+				WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+				Build()
+
+			_, err := (&ClusterDeploymentReconciler{MgmtClient: cl}).Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cd)})
+			g.Expect(err).To(MatchError(ContainSubstring("failed to get gone region")))
+
+			got := new(kcmv1.ClusterDeployment)
+			g.Expect(cl.Get(t.Context(), client.ObjectKeyFromObject(cd), got)).To(Succeed())
+			g.Expect(got.Status.ObservedGeneration).To(Equal(cd.Generation))
+			cond := apimeta.FindStatusCondition(got.Status.Conditions, kcmv1.ReadyCondition)
+			g.Expect(cond).NotTo(BeNil())
+			g.Expect(cond.Status).To(Equal(tc.wantStatus), cond.Message)
+		})
+	}
 }
