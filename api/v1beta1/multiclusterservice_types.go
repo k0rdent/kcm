@@ -273,10 +273,10 @@ type ServiceHelmOptions struct {
 
 // ServiceSpec contains all the spec related to deployment of services.
 //
-// v1beta2 drops the Sveltos-specific fields; a v1beta1 write that still sets one of them
-// (beyond the CRD defaults) is rejected by the schema, existing objects are converted.
-// The rules sit on the fields and not on the struct, so that a stored object keeps
-// accepting writes that leave its deprecated fields as they are.
+// v1beta2 drops the Sveltos-specific fields. Conversion folds the ones a v1beta1 object
+// sets (beyond the CRD defaults) into provider.config, unless it names a provider or
+// has a config: then they are ignored, as they always were. The v1beta1 webhook warns
+// about that on create and rejects an update whose value would be lost.
 type ServiceSpec struct {
 	// +optional
 
