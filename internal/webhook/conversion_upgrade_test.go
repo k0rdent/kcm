@@ -384,6 +384,13 @@ spec:
 			obj = read(g, kind, legacyVersion, name)
 			obj.SetLabels(map[string]string{"touched": "true"})
 			g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+			// The deprecated field no longer reaches the config: a new value for it would be lost.
+			obj = read(g, kind, legacyVersion, name)
+			g.Expect(unstructured.SetNestedField(obj.Object, int64(60), "spec", "serviceSpec", "priority")).To(Succeed())
+			err := cl.Update(ctx, obj)
+			g.Expect(apierrors.IsForbidden(err)).To(BeTrue(), "%v", err)
+			g.Expect(err.Error()).To(ContainSubstring("the deprecated field priority is ignored and differs from provider.config"))
 		})
 	}
 }

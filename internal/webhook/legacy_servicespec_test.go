@@ -50,6 +50,10 @@ func Test_legacyServiceSpecCreateWarnings(t *testing.T) {
 			spec: kcmv1.ServiceSpec{Provider: config(`{"priority":10}`), Priority: 50, SyncMode: "OneTime"},
 			want: []string{"the deprecated fields priority, syncMode are ignored because provider.name or provider.config is set: set them under provider.config"},
 		},
+		"fields next to an empty config": {
+			spec: kcmv1.ServiceSpec{Provider: config(`{}`), Priority: 50},
+			want: []string{"the deprecated fields priority are ignored because provider.name or provider.config is set: set them under provider.config"},
+		},
 		"fields next to a provider name": {
 			spec: kcmv1.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Name: "custom"}, ContinueOnError: true},
 			want: []string{"the deprecated fields continueOnError are ignored because provider.name or provider.config is set: set them under provider.config"},
@@ -97,6 +101,11 @@ func Test_validateLegacyServiceSpecUpdate(t *testing.T) {
 			oldSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":50}`)},
 			newSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":50}`), StopOnConflict: true},
 			wantErr: "the deprecated field stopOnConflict is ignored and differs from provider.config",
+		},
+		"an empty config holds none of the fields": {
+			oldSpec: kcmv1.ServiceSpec{Provider: config(`{}`)},
+			newSpec: kcmv1.ServiceSpec{Provider: config(`{}`), Priority: 50},
+			wantErr: "the deprecated field priority is ignored and differs from provider.config",
 		},
 		"a named provider without a config": {
 			oldSpec: kcmv1.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Name: "custom"}},
