@@ -67,6 +67,17 @@
         }
       }
     },
+    "image": {
+      "description": "Image of the infrastructure, bootstrap and controlplane providers managers, \u003cglobal.registry\u003e/capi/k0smotron:\u003ctag\u003e. Takes effect only if global.registry is set, otherwise the image from the provider components is used. An imageUrl of the manager container in \u003cprovider\u003e.deployment.containers takes precedence",
+      "type": "object",
+      "properties": {
+        "tag": {
+          "description": "Image tag, also the default tag of the extension webhook server image. Defaults to the chart appVersion, which also sets the providers version and the tag of the provider components, so set this one to run a rebuilt image of the same version",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "inPlaceUpdates": {
       "description": "Cluster API in-place updates settings (experimental). Requires inPlaceUpdates.enabled in the cluster-api provider as well, the release fails if spec.manager.featureGates of the cluster-api CoreProvider lacks the InPlaceUpdates and RuntimeSDK gates (gates set by other means are not recognized)",
       "type": "object",
@@ -104,7 +115,7 @@
                   "type": "string"
                 },
                 "tag": {
-                  "description": "Image tag. Defaults to the chart appVersion",
+                  "description": "Image tag. Defaults to image.tag, otherwise to the chart appVersion",
                   "type": "string"
                 }
               },

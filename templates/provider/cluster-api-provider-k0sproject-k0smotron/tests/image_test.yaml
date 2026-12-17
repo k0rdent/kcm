@@ -1,0 +1,126 @@
+suite: K0smotron image
+templates:
+  - templates/providers.yaml
+  - templates/extension-webhook.yaml
+
+tests:
+  - it: "builds the manager image of all providers from global.registry and the chart appVersion"
+    chart:
+      appVersion: v2.3.4
+    set:
+      global.registry: registry.example.com/k0rdent
+    template: templates/providers.yaml
+    asserts:
+      - equal:
+          path: spec.deployment.containers
+          value:
+            - name: manager
+              imageUrl: registry.example.com/k0rdent/capi/k0smotron:v2.3.4
+      - equal:
+          path: spec.version
+          value: v2.3.4
+      - equal:
+          path: spec.fetchConfig.oci
+          value: registry.example.com/k0rdent/capi/cluster-api-provider-k0sproject-k0smotron-components:v2.3.4
+
+  - it: "uses image.tag for the manager image of all providers only, not for the providers version and components"
+    chart:
+      appVersion: v2.3.4
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v2.3.4-mirantis.1
+    template: templates/providers.yaml
+    asserts:
+      - equal:
+          path: spec.deployment.containers[0].imageUrl
+          value: registry.example.com/k0rdent/capi/k0smotron:v2.3.4-mirantis.1
+      - equal:
+          path: spec.version
+          value: v2.3.4
+      - equal:
+          path: spec.fetchConfig.oci
+          value: registry.example.com/k0rdent/capi/cluster-api-provider-k0sproject-k0smotron-components:v2.3.4
+
+  - it: "keeps image.tag when deployment.containers overrides the manager container without imageUrl"
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v2.3.4-mirantis.1
+      bootstrap.deployment.containers:
+        - name: manager
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+    template: templates/providers.yaml
+    documentSelector:
+      path: kind
+      value: BootstrapProvider
+    asserts:
+      - equal:
+          path: spec.deployment.containers
+          value:
+            - name: manager
+              imageUrl: registry.example.com/k0rdent/capi/k0smotron:v2.3.4-mirantis.1
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: 2Gi
+
+  - it: "uses the imageUrl of the manager container from deployment.containers over image.tag"
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v2.3.4-mirantis.1
+      controlPlane.deployment.containers:
+        - name: manager
+          imageUrl: registry.example.com/custom/k0smotron:custom
+    template: templates/providers.yaml
+    asserts:
+      - equal:
+          path: spec.deployment.containers[0].imageUrl
+          value: registry.example.com/custom/k0smotron:custom
+        documentSelector:
+          path: kind
+          value: ControlPlaneProvider
+      - equal:
+          path: spec.deployment.containers[0].imageUrl
+          value: registry.example.com/k0rdent/capi/k0smotron:v2.3.4-mirantis.1
+        documentSelector:
+          path: kind
+          value: InfrastructureProvider
+
+  - it: "ignores image.tag for the managers and keeps the image from the provider components when global.registry is not set"
+    set:
+      image.tag: v2.3.4-mirantis.1
+    template: templates/providers.yaml
+    asserts:
+      - isNull:
+          path: spec.deployment
+
+  - it: "uses image.tag for the extension webhook server image"
+    set:
+      inPlaceUpdates.enabled: true
+      global.registry: registry.example.com/k0rdent
+      image.tag: v2.3.4-mirantis.1
+    template: templates/extension-webhook.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/k0rdent/capi/k0smotron:v2.3.4-mirantis.1
+
+  - it: "uses the extension webhook image tag over image.tag"
+    set:
+      inPlaceUpdates.enabled: true
+      global.registry: registry.example.com/k0rdent
+      image.tag: v2.3.4-mirantis.1
+      inPlaceUpdates.extension.image.tag: v0.0.1
+    template: templates/extension-webhook.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/k0rdent/capi/k0smotron:v0.0.1
