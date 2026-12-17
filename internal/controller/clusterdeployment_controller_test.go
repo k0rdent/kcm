@@ -5473,3 +5473,162 @@ func Test_onlyRBACSyncTimesChanged(t *testing.T) {
 		})
 	}
 }
+
+// syncServicesReconciliation runs ahead of the rollout of the services, and of the checks
+// that can hold it back, so it alone has to keep both the pause of the ClusterDeployment's
+// own ServiceSet and the ServicesPaused condition up to date.
+func Test_syncServicesReconciliation(t *testing.T) {
+	const (
+		namespace = "ns"
+		cdName    = "cd"
+	)
+	pausedCondition := metav1.Condition{Type: kcmv1.PausedCondition, Status: metav1.ConditionTrue, Reason: kcmv1.PausedReason}
+
+	cd := &kcmv2.ClusterDeployment{
+		Namespace: namespace, Name: cdName, Generation: 3,
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+		},
+	}
+	ownServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName},
+	}
+	// a MultiClusterService's ServiceSet on the same cluster, paused by its own owner
+	mcsServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: cdName + "-mcs",
+		Spec:   kcmv1.ServiceSetSpec{Cluster: cdName, MultiClusterService: "mcs"},
+		Status: kcmv1.ServiceSetStatus{Conditions: []metav1.Condition{pausedCondition}},
+	}
+	otherServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: "other",
+		Spec:   kcmv1.ServiceSetSpec{Cluster: "other"},
+		Status: kcmv1.ServiceSetStatus{Conditions: []metav1.Condition{pausedCondition}},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(testscheme.Scheme).
+		WithObjects(cd, ownServiceSet, mcsServiceSet, otherServiceSet).
+		WithStatusSubresource(&kcmv1.ServiceSet{}).
+		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+		Build()
+	r := &ClusterDeploymentReconciler{MgmtClient: c}
+
+	g := NewWithT(t)
+	g.Expect(r.syncServicesReconciliation(t.Context(), cd)).To(Succeed())
+
+	for _, ss := range []*kcmv1.ServiceSet{ownServiceSet, mcsServiceSet} {
+		got := new(kcmv1.ServiceSet)
+		g.Expect(c.Get(t.Context(), crclient.ObjectKeyFromObject(ss), got)).To(Succeed())
+		if ss == ownServiceSet {
+			g.Expect(got.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationPaused))
+		} else {
+			g.Expect(got.Spec.Reconciliation).To(BeEmpty(), "only the ClusterDeployment's own ServiceSet follows its pause")
+		}
+	}
+
+	cond := meta.FindStatusCondition(cd.Status.Conditions, kcmv1.ServicesPausedCondition)
+	g.Expect(cond).NotTo(BeNil())
+	g.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+	g.Expect(cond.ObservedGeneration).To(Equal(int64(3)))
+	g.Expect(cond.Message).To(HaveSuffix(namespace+"/"+cdName+"-mcs"),
+		"the own ServiceSet is not reported until the adapter has paused it, the other cluster's never")
+}
+
+func Test_Reconcile_syncsServicesReconciliationWithoutClusterScope(t *testing.T) {
+	const (
+		namespace = "ns"
+		cdName    = "cd"
+	)
+	pausedCondition := metav1.Condition{Type: kcmv1.PausedCondition, Status: metav1.ConditionTrue, Reason: kcmv1.PausedReason}
+
+	// a ClusterAuthentication that does not exist keeps the cluster scope from being built
+	cd := &kcmv2.ClusterDeployment{
+		Namespace: namespace, Name: cdName, Generation: 2,
+		Spec: kcmv2.ClusterDeploymentSpec{
+			Credential:  "cred",
+			ClusterAuth: "missing",
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+		},
+	}
+	cred := &kcmv1.Credential{Namespace: namespace, Name: "cred"}
+	ownServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: cdName,
+		Spec:   kcmv1.ServiceSetSpec{Cluster: cdName},
+		Status: kcmv1.ServiceSetStatus{Conditions: []metav1.Condition{pausedCondition}},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(testscheme.Scheme).
+		WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, cd, cred, ownServiceSet).
+		WithStatusSubresource(&kcmv2.ClusterDeployment{}, &kcmv1.ServiceSet{}).
+		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+		Build()
+	r := &ClusterDeploymentReconciler{MgmtClient: c}
+
+	g := NewWithT(t)
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: crclient.ObjectKeyFromObject(cd)})
+	g.Expect(err).To(MatchError(ContainSubstring("failed to get ClusterAuthentication")))
+
+	gotServiceSet := new(kcmv1.ServiceSet)
+	g.Expect(c.Get(t.Context(), crclient.ObjectKeyFromObject(ownServiceSet), gotServiceSet)).To(Succeed())
+	g.Expect(gotServiceSet.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationPaused),
+		"the pause must reach the ServiceSet even though the cluster scope cannot be built")
+
+	gotCD := new(kcmv2.ClusterDeployment)
+	g.Expect(c.Get(t.Context(), crclient.ObjectKeyFromObject(cd), gotCD)).To(Succeed())
+	cond := meta.FindStatusCondition(gotCD.Status.Conditions, kcmv1.ServicesPausedCondition)
+	g.Expect(cond).NotTo(BeNil(), "the ServicesPaused condition must be persisted on that path too")
+	g.Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+}
+
+func Test_Reconcile_retriesServicesReconciliationOnNonRetriableScopeError(t *testing.T) {
+	const (
+		namespace = "ns"
+		cdName    = "cd"
+	)
+
+	// an invalid ClusterAuditPolicy, with the validation webhook disabled, makes the
+	// scope error non-retriable
+	cd := &kcmv2.ClusterDeployment{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv2.ClusterDeploymentSpec{
+			Credential:  "cred",
+			AuditPolicy: "invalid",
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+		},
+	}
+	invalidAuditPolicy := &kcmv1.ClusterAuditPolicy{
+		Namespace: namespace, Name: "invalid",
+		Spec: kcmv1.ClusterAuditPolicySpec{
+			Policy: kcmv1.Policy{Rules: []auditv1.PolicyRule{{Level: "wrong"}}},
+		},
+	}
+	ownServiceSet := &kcmv1.ServiceSet{
+		Namespace: namespace, Name: cdName,
+		Spec: kcmv1.ServiceSetSpec{Cluster: cdName},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(testscheme.Scheme).
+		WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, cd, invalidAuditPolicy, ownServiceSet,
+			&kcmv1.Credential{Namespace: namespace, Name: "cred"}).
+		WithStatusSubresource(&kcmv2.ClusterDeployment{}, &kcmv1.ServiceSet{}).
+		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(ctx context.Context, cl crclient.WithWatch, obj crclient.Object, patch crclient.Patch, opts ...crclient.PatchOption) error {
+				if _, ok := obj.(*kcmv1.ServiceSet); ok {
+					return errors.New("patch failed")
+				}
+				return cl.Patch(ctx, obj, patch, opts...)
+			},
+		}).
+		Build()
+	r := &ClusterDeploymentReconciler{MgmtClient: c, IsDisabledValidationWH: true}
+
+	g := NewWithT(t)
+	_, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: crclient.ObjectKeyFromObject(cd)})
+	g.Expect(err).To(MatchError(ContainSubstring("patch failed")),
+		"a failure to pause the ServiceSet must be retried even though the scope error is not")
+	g.Expect(err).NotTo(MatchError(errNoRetrigger))
+}

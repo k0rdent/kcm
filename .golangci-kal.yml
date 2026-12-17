@@ -172,7 +172,7 @@ linters:
       - linters:
           - kubeapilinter
         path: ^api/v1beta2/
-        text: 'optionalfields: field (ClusterDeploymentSpec\.IPAMClaim|ClusterDeployment\.Status|ServiceSpec\.Provider|MultiClusterService\.Status) '
+        text: 'optionalfields: field (ClusterDeploymentSpec\.IPAMClaim|ClusterDeployment\.Status|ServiceSpec\.Provider|ServiceSpec\.Reconciliation|MultiClusterService\.Status) '
 issues:
   max-same-issues: 0 # report every affected field rather than collapsing repeated diagnostics
   max-issues-per-linter: 0 # never truncate the KAL migration inventory

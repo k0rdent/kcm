@@ -31,6 +31,17 @@ type ServiceSpec struct {
 
 	// provider is the definition of the provider to use to deploy services.
 	Provider kcmv1.StateManagementProviderConfig `json:"provider,omitempty,omitzero"`
+	// +optional
+
+	// reconciliation controls whether the services defined in this spec are reconciled.
+	// Active, the default when unset, reconciles them as usual.
+	// Paused stops every ServiceSet created for this spec from rolling out any change:
+	// services already deployed keep running untouched, changes made to the services
+	// while paused are held back and applied once reconciliation is set back to Active,
+	// and the status of the services stays as it was when the pause took effect.
+	// Pausing does not prevent deletion: deleting the object or a ServiceSet still
+	// removes the services it deployed.
+	Reconciliation kcmv1.ServicesReconciliation `json:"reconciliation,omitempty"`
 	// +listType=map
 	// +listMapKey=name
 	// +listMapKey=namespace

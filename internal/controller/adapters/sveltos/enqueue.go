@@ -198,6 +198,16 @@ func enqueueClusterSummary(cl client.Client, systemNamespace string) pollerutil.
 				continue
 			}
 
+			// Deleting a paused Profile changes none of its ClusterSummaries, and
+			// nothing watches Profiles, so this is all that gets the ServiceSet
+			// reconciled to remove the pause sveltos does not finalize it with
+			// (see releaseTerminatingProfile). It is enqueued on every tick until then.
+			if terminatingPausedProfile(profile) {
+				logger.V(1).Info("Scheduling reconcile to release the terminating paused Profile", "service_set", key)
+				out = append(out, serviceSet)
+				continue
+			}
+
 			summary, err := getClusterSummaryForServiceSet(ctx, rgnClient, serviceSet, profile)
 			if err != nil {
 				logger.V(1).Error(err, "failed to get ClusterSummary", "service_set", key)
@@ -219,4 +229,11 @@ func enqueueClusterSummary(cl client.Client, systemNamespace string) pollerutil.
 
 		return out, nil
 	}
+}
+
+// terminatingPausedProfile tells whether the given Profile or ClusterProfile is being
+// deleted while still paused.
+func terminatingPausedProfile(profile client.Object) bool {
+	_, paused := profile.GetAnnotations()[addoncontrollerv1beta1.ProfilePausedAnnotation]
+	return paused && !profile.GetDeletionTimestamp().IsZero()
 }

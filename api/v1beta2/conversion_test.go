@@ -119,7 +119,7 @@ func TestClusterDeploymentRoundTrip(t *testing.T) {
 			DataSource:           "ds",
 			AuditPolicy:          "audit",
 			RBACPolicy:           "rbac",
-			ServiceSpec:          kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // SA1019: under test
+			ServiceSpec:          kcmv1.ServiceSpec{Priority: 50, Reconciliation: kcmv1.ServicesReconciliationPaused}, //nolint:staticcheck // SA1019: under test
 			DryRun:               true,
 			CleanupOnDeletion:    true,
 		},
@@ -140,6 +140,7 @@ func TestClusterDeploymentRoundTrip(t *testing.T) {
 	require.Equal(t, src.Status, back.Status)
 	require.Zero(t, back.Spec.ServiceSpec.Priority) //nolint:staticcheck // SA1019: must not come back
 	require.JSONEq(t, `{"priority":50}`, string(back.Spec.ServiceSpec.Provider.Config.Raw))
+	require.Equal(t, kcmv1.ServicesReconciliationPaused, back.Spec.ServiceSpec.Reconciliation)
 
 	back.Spec.ServiceSpec = src.Spec.ServiceSpec
 	require.Equal(t, src.Spec, back.Spec)
@@ -151,9 +152,12 @@ func TestMultiClusterServiceRoundTrip(t *testing.T) {
 	src := &kcmv1.MultiClusterService{
 		Name: "mcs",
 		Spec: kcmv1.MultiClusterServiceSpec{
-			ClusterSelector:                metav1.LabelSelector{MatchLabels: map[string]string{"k": "v"}},
-			DependsOn:                      []string{"other"},
-			ServiceSpec:                    kcmv1.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{SelfManagement: true}},
+			ClusterSelector: metav1.LabelSelector{MatchLabels: map[string]string{"k": "v"}},
+			DependsOn:       []string{"other"},
+			ServiceSpec: kcmv1.ServiceSpec{
+				Provider:       kcmv1.StateManagementProviderConfig{SelfManagement: true},
+				Reconciliation: kcmv1.ServicesReconciliationPaused,
+			},
 			KeepServicesOnSelectorMismatch: true,
 		},
 		Status: kcmv1.MultiClusterServiceStatus{ObservedGeneration: 2},

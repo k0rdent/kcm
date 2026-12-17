@@ -182,12 +182,19 @@ func (r *ClusterDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	oldCD := clusterDeployment.DeepCopy()
 	scope, err := r.getClusterScope(ctx, clusterDeployment)
 	if err != nil {
+		// A pause or resume of the services does not wait for the references
+		// making up the scope to be fixed. reconcileUpdate does it otherwise.
+		// Its failure is retried even if the scope error is not.
+		var syncErr error
+		if clusterDeployment.DeletionTimestamp.IsZero() && management.DeletionTimestamp.IsZero() {
+			syncErr = r.syncServicesReconciliation(ctx, clusterDeployment)
+		}
 		statusErr := r.updateStatus(ctx, oldCD, clusterDeployment, nil)
 		if errors.Is(err, errNoRetrigger) {
 			l.Error(err, "Failed to get cluster scope, will not retrigger")
-			return ctrl.Result{}, statusErr
+			return ctrl.Result{}, errors.Join(syncErr, statusErr)
 		}
-		return ctrl.Result{}, errors.Join(fmt.Errorf("failed to get cluster scope: %w", err), statusErr)
+		return ctrl.Result{}, errors.Join(fmt.Errorf("failed to get cluster scope: %w", err), syncErr, statusErr)
 	}
 
 	if !clusterDeployment.DeletionTimestamp.IsZero() {
@@ -394,6 +401,11 @@ func (r *ClusterDeploymentReconciler) reconcileUpdate(ctx context.Context, scope
 		}) {
 			r.eventf(cd, "RegionUnpaused", "Region %s has been unpaused", scope.region.Name)
 		}
+	}
+
+	// ahead of everything below that can hold back the rollout of the services
+	if err := r.syncServicesReconciliation(ctx, cd); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	if err := r.handleCertificateSecrets(ctx, scope.rgnClient, cd); err != nil {
@@ -2716,6 +2728,30 @@ func configNeedsUpdate(config *apiextv1.JSON, providerData []kcmv1.ClusterIPAMPr
 		}
 	}
 	return valuesNeedUpdate, nil
+}
+
+// syncServicesReconciliation sets the reconciliation of services of the ClusterDeployment on
+// its existing ServiceSet, and the ServicesPaused condition of the ClusterDeployment from all
+// the ServiceSets targeting its cluster, including those of MultiClusterServices, whether or
+// not the services themselves can be rolled out.
+func (r *ClusterDeploymentReconciler) syncServicesReconciliation(ctx context.Context, cd *kcmv2.ClusterDeployment) error {
+	serviceSets := new(kcmv1.ServiceSetList)
+	if err := r.MgmtClient.List(ctx, serviceSets, client.InNamespace(cd.Namespace), client.MatchingFields{kcmv1.ServiceSetClusterIndexKey: cd.Name}); err != nil {
+		return fmt.Errorf("failed to list ServiceSets matching %s/%s ClusterDeployment: %w", cd.Namespace, cd.Name, err)
+	}
+
+	for i := range serviceSets.Items {
+		// the ServiceSet of the ClusterDeployment itself is named after it
+		if serviceSets.Items[i].Name != cd.Name {
+			continue
+		}
+		if err := serviceset.SyncReconciliation(ctx, r.MgmtClient, &serviceSets.Items[i], cd.Spec.ServiceSpec.Reconciliation); err != nil {
+			return err
+		}
+	}
+
+	serviceset.SetServicesPausedCondition(&cd.Status.Conditions, serviceSets.Items, cd.Generation)
+	return nil
 }
 
 // createOrUpdateServiceSet creates or updates the ServiceSet for the given ClusterDeployment.

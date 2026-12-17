@@ -118,8 +118,9 @@ func ConvertMultiClusterServiceToV1beta1(src *MultiClusterService, dst *kcmv1.Mu
 // everywhere else they were ignored, and so they are dropped here.
 func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec) (ServiceSpec, error) {
 	dst := ServiceSpec{
-		Provider: *src.Provider.DeepCopy(),
-		Services: copyServices(src.Services),
+		Provider:       *src.Provider.DeepCopy(),
+		Services:       copyServices(src.Services),
+		Reconciliation: src.Reconciliation,
 	}
 
 	if src.Provider.Name != "" || src.Provider.Config != nil {
@@ -141,8 +142,9 @@ func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec) (ServiceSpec, error) {
 // ServiceSpecToV1beta1 converts a v1beta2 ServiceSpec; the deprecated fields stay empty.
 func ServiceSpecToV1beta1(src ServiceSpec) kcmv1.ServiceSpec {
 	return kcmv1.ServiceSpec{
-		Provider: *src.Provider.DeepCopy(),
-		Services: copyServices(src.Services),
+		Provider:       *src.Provider.DeepCopy(),
+		Services:       copyServices(src.Services),
+		Reconciliation: src.Reconciliation,
 	}
 }
 
