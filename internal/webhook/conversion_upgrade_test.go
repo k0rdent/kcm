@@ -343,6 +343,23 @@ spec:
 		g.Expect(configPriority(g, "restored-configured")).To(BeEquivalentTo(10))
 	})
 
+	// The v1beta1 schema defaults the deprecated refs and not the opaque config.
+	t.Run("v1beta1 apply of the refs provider.config holds is accepted", func(t *testing.T) {
+		g := NewWithT(t)
+		refs := []any{map[string]any{"kind": "ConfigMap", "namespace": "ns", "name": "cm"}}
+		spec := map[string]any{"policyRefs": refs, "provider": map[string]any{"config": map[string]any{"policyRefs": refs}}}
+
+		obj := new(unstructured.Unstructured)
+		obj.SetGroupVersionKind(schema.GroupVersionKind{Group: kcmv1.GroupVersion.Group, Version: legacyVersion, Kind: mcs})
+		obj.SetName("both")
+		g.Expect(unstructured.SetNestedMap(obj.Object, spec, "spec", "serviceSpec")).To(Succeed())
+		g.Expect(cl.Create(ctx, obj)).To(Succeed())
+
+		obj = read(g, mcs, legacyVersion, "both")
+		g.Expect(unstructured.SetNestedSlice(obj.Object, refs, "spec", "serviceSpec", "policyRefs")).To(Succeed())
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
+	})
+
 	for _, kind := range []string{mcs, kcmv1.ClusterDeploymentKind} {
 		t.Run("v1beta1 edit of the services of a legacy "+kind+" is accepted", func(t *testing.T) {
 			g := NewWithT(t)

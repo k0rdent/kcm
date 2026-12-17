@@ -92,6 +92,32 @@ func Test_validateLegacyServiceSpecUpdate(t *testing.T) {
 				TemplateResourceRefs: refs,
 			},
 		},
+		"refs provider.config holds without the schema defaults": {
+			oldSpec: kcmv1.ServiceSpec{Provider: config(`{"policyRefs":[{"kind":"ConfigMap","namespace":"ns","name":"cm"}]}`)},
+			newSpec: kcmv1.ServiceSpec{
+				Provider: config(`{"policyRefs":[{"kind":"ConfigMap","namespace":"ns","name":"cm"}]}`),
+				PolicyRefs: []addoncontrollerv1beta1.PolicyRef{{
+					Kind: "ConfigMap", Namespace: "ns", Name: "cm",
+					DeploymentType: addoncontrollerv1beta1.DeploymentTypeRemote, Tier: 100,
+				}},
+			},
+		},
+		"refs provider.config holds differently": {
+			oldSpec: kcmv1.ServiceSpec{Provider: config(`{"policyRefs":[{"kind":"ConfigMap","namespace":"ns","name":"cm"}]}`)},
+			newSpec: kcmv1.ServiceSpec{
+				Provider: config(`{"policyRefs":[{"kind":"ConfigMap","namespace":"ns","name":"cm"}]}`),
+				PolicyRefs: []addoncontrollerv1beta1.PolicyRef{{
+					Kind: "ConfigMap", Namespace: "ns", Name: "cm",
+					DeploymentType: addoncontrollerv1beta1.DeploymentTypeLocal, Tier: 100,
+				}},
+			},
+			wantErr: "the deprecated field policyRefs is ignored and differs from provider.config",
+		},
+		"a config of another shape holds none of the fields": {
+			oldSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":"high"}`)},
+			newSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":"high"}`), Priority: 50},
+			wantErr: "the deprecated field priority is ignored and differs from provider.config",
+		},
 		"a value provider.config holds differently": {
 			oldSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":50}`)},
 			newSpec: kcmv1.ServiceSpec{Provider: config(`{"priority":50}`), Priority: 60},

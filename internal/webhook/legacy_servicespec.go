@@ -24,6 +24,8 @@ import (
 	"slices"
 	"strings"
 
+	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -118,17 +120,14 @@ func validateLegacyServiceSpecUpdate(oldSpec, newSpec kcmv1.ServiceSpec) error {
 		return errs
 	}
 
-	var config map[string]any
-	if newSpec.Provider.Config != nil {
-		_ = json.Unmarshal(newSpec.Provider.Config.Raw, &config) // not an object: holds none of the fields
-	}
 	oldFields, newFields := kcmv2.LegacyProviderConfig(oldSpec), kcmv2.LegacyProviderConfig(newSpec)
+	config := legacyFieldsOfConfig(newSpec.Provider.Config)
 	for _, field := range slices.Sorted(maps.Keys(newFields)) {
 		value := jsonValue(newFields[field])
 		if old, ok := oldFields[field]; ok && reflect.DeepEqual(value, jsonValue(old)) {
 			continue
 		}
-		if held, ok := config[field]; ok && reflect.DeepEqual(value, held) {
+		if held, ok := config[field]; ok && reflect.DeepEqual(value, jsonValue(held)) {
 			continue
 		}
 		errs = errors.Join(errs, fmt.Errorf(
@@ -138,7 +137,27 @@ func validateLegacyServiceSpecUpdate(oldSpec, newSpec kcmv1.ServiceSpec) error {
 	return errs
 }
 
-// jsonValue is v the way it reads back from JSON, to compare it with a decoded config.
+// legacyFieldsOfConfig reads config the way the deprecated fields are read, schema defaults
+// included: the same refs written in both places must compare equal.
+//
+//nolint:staticcheck // SA1019: the config shares its keys with the deprecated fields
+func legacyFieldsOfConfig(config *apiextv1.JSON) map[string]any {
+	var spec kcmv1.ServiceSpec
+	if config == nil || json.Unmarshal(config.Raw, &spec) != nil {
+		return nil
+	}
+	for i := range spec.PolicyRefs {
+		if spec.PolicyRefs[i].DeploymentType == "" {
+			spec.PolicyRefs[i].DeploymentType = addoncontrollerv1beta1.DeploymentTypeRemote
+		}
+		if spec.PolicyRefs[i].Tier == 0 {
+			spec.PolicyRefs[i].Tier = 100
+		}
+	}
+	return kcmv2.LegacyProviderConfig(spec)
+}
+
+// jsonValue is v the way it reads back from JSON, so that two values compare by what they serialize to.
 func jsonValue(v any) any {
 	raw, err := json.Marshal(v)
 	if err != nil {
