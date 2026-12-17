@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -64,23 +63,26 @@ var _ = Describe("MultiClusterService conversion", func() {
 		Expect(mcs.Spec.ServiceSpec.Provider.Config).To(BeNil())
 	})
 
-	It("should reject a v1beta1 object that sets a deprecated field", func() {
+	It("should fold the deprecated field of a v1beta1 object into the provider config", func() {
 		legacy := &kcmv1.MultiClusterService{
 			Name: name,
 			Spec: kcmv1.MultiClusterServiceSpec{
-				ServiceSpec: kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // the rejection of the deprecated field is under test
+				ServiceSpec: kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // the folding of the deprecated field is under test
 			},
 		}
-		err := k8sClient.Create(ctx, legacy)
-		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
-		Expect(err.Error()).To(ContainSubstring("no longer accepted"))
+		Expect(k8sClient.Create(ctx, legacy)).To(Succeed())
+
+		mcs := new(kcmv2.MultiClusterService)
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, mcs)).To(Succeed())
+		Expect(mcs.Spec.ServiceSpec.Provider.Config).NotTo(BeNil())
+		Expect(mcs.Spec.ServiceSpec.Provider.Config.Raw).To(MatchJSON(`{"priority":50}`))
 	})
 })
 
 var _ = Describe("ClusterDeployment conversion", func() {
-	// The defaulter fills the config from the template; that mutation must not let the
-	// deprecated field through the v1beta1 schema.
-	It("should reject a v1beta1 object that sets a deprecated field and gets its config defaulted", func() {
+	// The defaulter fills the config from the template; that mutation must leave the
+	// deprecated field to conversion, which folds it.
+	It("should default a v1beta1 object and fold its deprecated field", func() {
 		template := ensureClusterTemplate(metav1.NamespaceDefault, "conversion-chart")
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(template), template)).To(Succeed())
 		template.Status.Config = &apiextv1.JSON{Raw: []byte(`{"foo":"bar"}`)}
@@ -95,20 +97,8 @@ var _ = Describe("ClusterDeployment conversion", func() {
 			Name: "conversion-cd", Namespace: metav1.NamespaceDefault,
 			Spec: kcmv1.ClusterDeploymentSpec{
 				Template:    template.Name,
-				ServiceSpec: kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // the rejection of the deprecated field is under test
+				ServiceSpec: kcmv1.ServiceSpec{Priority: 50}, //nolint:staticcheck // the folding of the deprecated field is under test
 			},
-		}
-		err := k8sClient.Create(ctx, legacy)
-		if err == nil {
-			Expect(k8sClient.Delete(ctx, legacy)).To(Succeed())
-		}
-		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
-		Expect(err.Error()).To(ContainSubstring("no longer accepted"))
-
-		By("still defaulting a v1beta1 object without the deprecated fields")
-		legacy = &kcmv1.ClusterDeployment{
-			Name: "conversion-cd", Namespace: metav1.NamespaceDefault,
-			Spec: kcmv1.ClusterDeploymentSpec{Template: template.Name},
 		}
 		Expect(k8sClient.Create(ctx, legacy)).To(Succeed())
 		DeferCleanup(func() {
@@ -117,5 +107,10 @@ var _ = Describe("ClusterDeployment conversion", func() {
 		Expect(legacy.Spec.DryRun).To(BeTrue())
 		Expect(legacy.Spec.Config).NotTo(BeNil())
 		Expect(legacy.Spec.Config.Raw).To(MatchJSON(`{"foo":"bar"}`))
+
+		stored := new(kcmv2.ClusterDeployment)
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(legacy), stored)).To(Succeed())
+		Expect(stored.Spec.ServiceSpec.Provider.Config).NotTo(BeNil())
+		Expect(stored.Spec.ServiceSpec.Provider.Config.Raw).To(MatchJSON(`{"priority":50}`))
 	})
 })

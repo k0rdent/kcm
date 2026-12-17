@@ -127,7 +127,7 @@ func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec) (ServiceSpec, error) {
 		return dst, nil
 	}
 
-	cfg := legacyProviderConfig(src)
+	cfg := LegacyProviderConfig(src)
 	if len(cfg) == 0 {
 		return dst, nil
 	}
@@ -148,13 +148,13 @@ func ServiceSpecToV1beta1(src ServiceSpec) kcmv1.ServiceSpec {
 	}
 }
 
-// legacyProviderConfig renders the deprecated fields of src as the provider.config
+// LegacyProviderConfig renders the deprecated fields of src as the provider.config
 // the Sveltos adapter reads, the way the pre-v1beta2 ServiceSet builder did. Values
 // equal to the v1beta1 CRD defaults are skipped; empty when nothing is left. The
 // deprecated reload field is dropped: it was never honoured (admission rejects it).
 //
 //nolint:staticcheck // SA1019: the deprecated fields are exactly what is being converted.
-func legacyProviderConfig(src kcmv1.ServiceSpec) map[string]any {
+func LegacyProviderConfig(src kcmv1.ServiceSpec) map[string]any {
 	cfg := make(map[string]any)
 	if src.SyncMode != "" && src.SyncMode != legacyDefaultSyncMode {
 		cfg["syncMode"] = src.SyncMode

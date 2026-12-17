@@ -30,6 +30,9 @@ type MultiClusterServiceValidator struct{}
 const invalidMultiClusterServiceMsg = "the MultiClusterService is invalid"
 
 func (v *MultiClusterServiceValidator) SetupWebhookWithManager(mgr ctrl.Manager) error {
+	if err := (legacyMultiClusterServiceValidator{}).SetupWebhookWithManager(mgr); err != nil {
+		return err
+	}
 	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.MultiClusterService{}).
 		WithValidator(v).
 		WithConverter(newMultiClusterServiceConverter).

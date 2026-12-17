@@ -46,6 +46,7 @@ func (v *ClusterDeploymentValidator) SetupWebhookWithManager(mgr ctrl.Manager) e
 	v.Client = mgr.GetClient()
 	if err := ctrl.NewWebhookManagedBy(mgr, &kcmv1.ClusterDeployment{}).
 		WithDefaulter(legacyClusterDeploymentDefaulter{v}).
+		WithValidator(legacyClusterDeploymentValidator{}).
 		Complete(); err != nil {
 		return err
 	}
@@ -246,7 +247,7 @@ func (v *ClusterDeploymentValidator) Default(ctx context.Context, clusterDeploym
 
 // legacyClusterDeploymentDefaulter defaults a v1beta1 ClusterDeployment in its own version.
 // Sent to the v1beta2 webhook, a mutated object comes back converted: its deprecated
-// serviceSpec fields are folded away before the v1beta1 schema gets to reject them.
+// serviceSpec fields are folded away before the v1beta1 validator gets to see them.
 type legacyClusterDeploymentDefaulter struct {
 	v *ClusterDeploymentValidator
 }

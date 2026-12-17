@@ -25,6 +25,7 @@ import (
 
 	"github.com/go-logr/logr"
 	. "github.com/onsi/gomega"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -112,6 +113,12 @@ spec:
     priority: 50
     services: [{name: svc, namespace: ns, template: tpl}]
 `, `
+kind: MultiClusterService
+metadata: {name: changed}
+spec:
+  serviceSpec:
+    priority: 50
+`, `
 kind: ClusterDeployment
 metadata: {name: edited, namespace: ` + upgradeNS + `}
 spec:
@@ -188,6 +195,29 @@ spec:
 		g.Expect(cl.Update(ctx, installed)).To(Succeed())
 	}
 
+	// The v1beta1 validating webhooks, as the chart registers them.
+	base := "https://" + net.JoinHostPort(opts.LocalServingHost, strconv.Itoa(opts.LocalServingPort))
+	hooks := &admissionv1.ValidatingWebhookConfiguration{Name: "legacy"}
+	for _, resource := range []string{"clusterdeployment", "multiclusterservice"} {
+		hooks.Webhooks = append(hooks.Webhooks, admissionv1.ValidatingWebhook{
+			Name:                    "validation.v1beta1." + resource + ".k0rdent.mirantis.com",
+			AdmissionReviewVersions: []string{"v1"},
+			SideEffects:             new(admissionv1.SideEffectClassNone),
+			MatchPolicy:             new(admissionv1.Exact),
+			ClientConfig: admissionv1.WebhookClientConfig{
+				URL:      new(base + "/validate-k0rdent-mirantis-com-v1beta1-" + resource),
+				CABundle: opts.LocalServingCAData,
+			},
+			Rules: []admissionv1.RuleWithOperations{{
+				Operations:  []admissionv1.OperationType{admissionv1.Create, admissionv1.Update},
+				APIGroups:   []string{kcmv1.GroupVersion.Group},
+				APIVersions: []string{legacyVersion},
+				Resources:   []string{resource + "s"},
+			}},
+		})
+	}
+	g.Expect(cl.Create(ctx, hooks)).To(Succeed())
+
 	// read returns the object as served in that version.
 	read := func(g Gomega, kind, version, name string) *unstructured.Unstructured {
 		obj := new(unstructured.Unstructured)
@@ -251,13 +281,20 @@ spec:
 		g.Expect(found).To(BeFalse())
 	})
 
-	t.Run("v1beta1 write of a deprecated field is rejected", func(t *testing.T) {
+	setPriority := func(g Gomega, name string, priority int64) error {
+		obj := read(g, mcs, legacyVersion, name)
+		g.Expect(unstructured.SetNestedField(obj.Object, priority, "spec", "serviceSpec", "priority")).To(Succeed())
+		return cl.Update(ctx, obj)
+	}
+	configPriority := func(g Gomega, name string) int64 {
+		v, _, _ := unstructured.NestedInt64(read(g, mcs, "v1beta2", name).Object, "spec", "serviceSpec", "provider", "config", "priority")
+		return v
+	}
+
+	t.Run("v1beta1 change of a deprecated field of a legacy object is folded", func(t *testing.T) {
 		g := NewWithT(t)
-		obj := read(g, mcs, legacyVersion, "folded")
-		g.Expect(unstructured.SetNestedField(obj.Object, int64(60), "spec", "serviceSpec", "priority")).To(Succeed())
-		err := cl.Update(ctx, obj)
-		g.Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
-		g.Expect(err.Error()).To(ContainSubstring("no longer accepted"))
+		g.Expect(setPriority(g, "changed", 60)).To(Succeed())
+		g.Expect(configPriority(g, "changed")).To(BeEquivalentTo(60))
 	})
 
 	t.Run("v1beta1 write that leaves the deprecated fields alone stores v1beta2", func(t *testing.T) {
@@ -272,6 +309,38 @@ spec:
 		g.Expect(priority).NotTo(BeEquivalentTo(50))
 		priority, _, _ = unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "provider", "config", "priority")
 		g.Expect(priority).To(BeEquivalentTo(50))
+	})
+
+	// "folded" has a provider.config from here on: its deprecated fields are no longer folded.
+	t.Run("v1beta1 apply of the value provider.config holds is accepted", func(t *testing.T) {
+		g := NewWithT(t)
+		g.Expect(setPriority(g, "folded", 50)).To(Succeed())
+		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(50))
+	})
+
+	t.Run("v1beta1 change of a deprecated field provider.config holds is rejected", func(t *testing.T) {
+		g := NewWithT(t)
+		err := setPriority(g, "folded", 60)
+		g.Expect(apierrors.IsForbidden(err)).To(BeTrue(), "%v", err)
+		g.Expect(err.Error()).To(ContainSubstring("the deprecated field priority is ignored and differs from provider.config"))
+		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(50))
+	})
+
+	// A restore or a re-sync of manifests written before the upgrade.
+	t.Run("v1beta1 create with the deprecated fields is accepted", func(t *testing.T) {
+		g := NewWithT(t)
+		for name, spec := range map[string]map[string]any{
+			"restored":            {"priority": int64(50), "reload": true},
+			"restored-configured": {"priority": int64(50), "provider": map[string]any{"config": map[string]any{"priority": int64(10)}}},
+		} {
+			obj := new(unstructured.Unstructured)
+			obj.SetGroupVersionKind(schema.GroupVersionKind{Group: kcmv1.GroupVersion.Group, Version: legacyVersion, Kind: mcs})
+			obj.SetName(name)
+			g.Expect(unstructured.SetNestedMap(obj.Object, spec, "spec", "serviceSpec")).To(Succeed())
+			g.Expect(cl.Create(ctx, obj)).To(Succeed())
+		}
+		g.Expect(configPriority(g, "restored")).To(BeEquivalentTo(50))
+		g.Expect(configPriority(g, "restored-configured")).To(BeEquivalentTo(10))
 	})
 
 	for _, kind := range []string{mcs, kcmv1.ClusterDeploymentKind} {
@@ -329,11 +398,5 @@ func legacyCRD(crd *apiextv1.CustomResourceDefinition) *apiextv1.CustomResourceD
 	})
 	version := &old.Spec.Versions[0]
 	version.Storage, version.Deprecated, version.DeprecationWarning = true, false, nil
-
-	fields := version.Schema.OpenAPIV3Schema.Properties["spec"].Properties["serviceSpec"].Properties
-	for name, field := range fields {
-		field.XValidations = nil
-		fields[name] = field
-	}
 	return old
 }

@@ -284,7 +284,6 @@ type ServiceSpec struct {
 	Provider StateManagementProviderConfig `json:"provider,omitempty,omitzero"`
 	// +default="Continuous"
 	// +kubebuilder:validation:Enum:=OneTime;Continuous;ContinuousWithDriftDetection;DryRun
-	// +kubebuilder:validation:XValidation:rule="self == 'Continuous'",message="the deprecated field syncMode is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// syncMode specifies how services are synced in the target cluster.
@@ -313,7 +312,6 @@ type ServiceSpec struct {
 	// that could be installed on the target cluster.
 	Services []Service `json:"services,omitempty"`
 	// +listType=atomic
-	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field templateResourceRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -323,7 +321,6 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	TemplateResourceRefs []addoncontrollerv1beta1.TemplateResourceRef `json:"templateResourceRefs,omitempty"`
 	// +listType=atomic
-	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field policyRefs is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -336,7 +333,6 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	PolicyRefs []addoncontrollerv1beta1.PolicyRef `json:"policyRefs,omitempty"`
 	// +listType=atomic
-	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field driftIgnore is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -345,7 +341,6 @@ type ServiceSpec struct {
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	DriftIgnore []libsveltosv1beta1.PatchSelector `json:"driftIgnore,omitempty"`
 	// +listType=atomic
-	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="the deprecated field driftExclusions is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 	// +kubebuilder:validation:MinItems=0
 
@@ -356,7 +351,6 @@ type ServiceSpec struct {
 	// +default=100
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=2147483646
-	// +kubebuilder:validation:XValidation:rule="self == 100",message="the deprecated field priority is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// priority sets the priority for the services defined in this spec.
@@ -366,7 +360,6 @@ type ServiceSpec struct {
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	Priority int32 `json:"priority,omitempty"`
-	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field stopOnConflict is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// stopOnConflict specifies what to do in case of a conflict.
@@ -376,14 +369,12 @@ type ServiceSpec struct {
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	StopOnConflict bool `json:"stopOnConflict,omitempty"`
-	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field reload is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// reload is unsupported and will be rejected by the admission webhook if set to true.
 	//
 	// Deprecated: use .provider.config field to define provider-specific configuration.
 	Reload bool `json:"reload,omitempty"`
-	// +kubebuilder:validation:XValidation:rule="!self",message="the deprecated field continueOnError is no longer accepted: set it under provider.config (it is not part of v1beta2)"
 	// +optional
 
 	// continueOnError specifies if the services deployment should continue if an error occurs.
