@@ -103,6 +103,7 @@ type clusterDeletionState struct {
 // ClusterDeploymentReconciler reconciles a ClusterDeployment object
 type ClusterDeploymentReconciler struct {
 	MgmtClient client.Client
+	APIReader  client.Reader // uncached, for the CAPI objects whose current state decides whether a rollout is done
 	helmActor
 
 	// childClientFactory builds a client.Client from child-cluster kubeconfig bytes. Defaulted to
@@ -1827,7 +1828,7 @@ func (r *ClusterDeploymentReconciler) aggregateCapiConditions(ctx context.Contex
 	}
 	cluster := &clusters.Items[0]
 
-	capiCondition, err := conditionsutil.GetCAPIClusterSummaryCondition(cd, cluster)
+	capiCondition, err := r.capiClusterSummary(ctx, scope, cluster)
 	if err != nil {
 		capiCondition = &metav1.Condition{
 			Type:               kcmv1.CAPIClusterSummaryCondition,
@@ -1861,6 +1862,8 @@ func capiClusterEvent(previous, current *metav1.Condition, deleting bool) (reaso
 		return "CAPIClusterIsReady", "Cluster has been provisioned", true
 	case deleting:
 		return "CAPIClusterIsDeleting", "Cluster is deleting", true
+	case current.Reason == kcmv1.CAPIClusterRollingOutReason:
+		return "CAPIClusterIsRollingOut", "Cluster is rolling out changes to its machines", true
 	default:
 		return "CAPIClusterIsProvisioning", "Cluster is provisioning", true
 	}

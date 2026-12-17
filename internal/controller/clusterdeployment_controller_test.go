@@ -333,6 +333,7 @@ func (tc *cldTestCase) ensureClusterDeployment(namespace, clusterTemplateName, c
 func (tc *cldTestCase) newTestClusterDeploymentReconciler() *ClusterDeploymentReconciler {
 	return &ClusterDeploymentReconciler{
 		MgmtClient:             mgrClient,
+		APIReader:              mgrClient,
 		helmActor:              &fakeHelmActor{},
 		SystemNamespace:        systemNamespace,
 		GlobalRegistry:         tc.globalRegistry,

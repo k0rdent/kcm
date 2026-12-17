@@ -34,7 +34,8 @@ import (
 // ClusterDeployment it fetches the CAPI Cluster from the cluster where it
 // lives (management or regional) and only emits the ClusterDeployment when
 // the computed CAPIClusterSummary condition would differ from the one
-// already set.
+// already set. A rollout of the machines is not looked at here: the reconciler
+// holds the condition at RollingOut and requeues until it is done.
 //
 // Regional clients are cached per region for the duration of a single tick.
 func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context) ([]*kcmv1.ClusterDeployment, error) {
