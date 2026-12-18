@@ -47,18 +47,36 @@ env:
 {{- end }}
 
 {{/*
+Tag of the k0smotron image, the image.tag value or the chart appVersion. The tag is a separate value from the chart
+appVersion, since the appVersion also sets the providers version and the tag of the components to fetch
+*/}}
+{{- define "k0smotron.image.tag" -}}
+{{- (.Values.image | default dict).tag | default .Chart.AppVersion -}}
+{{- end }}
+
+{{/*
+Image of the providers manager containers, empty when global.registry is not set, so the image from the provider
+components is kept
+*/}}
+{{- define "provider.image" -}}
+{{- $global := .Values.global | default dict -}}
+{{- if $global.registry -}}
+{{- printf "%s:%s" (include "k0smotron.image.repository" .) (include "k0smotron.image.tag" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Build the default deployment settings
 */}}
 {{- define "provider.deployment.default" -}}
 {{- $global := .Values.global | default dict -}}
-{{- $version := .Chart.AppVersion -}}
 
 {{- $deployment := dict -}}
 {{- $container := dict "name" "manager" -}}
 
 {{- /* Image */ -}}
-{{- if $global.registry }}
-{{- $_ := set $container "imageUrl" (printf "%s:%s" (include "k0smotron.image.repository" .) $version) -}}
+{{- with (include "provider.image" .) }}
+{{- $_ := set $container "imageUrl" . -}}
 {{- end }}
 
 {{- /* Proxy env vars */ -}}
@@ -413,7 +431,7 @@ Image of the in-place version update extension webhook server
 */}}
 {{- define "extensionWebhook.image" -}}
 {{- $image := .Values.inPlaceUpdates.extension.image -}}
-{{- printf "%s:%s" ($image.repository | default (include "k0smotron.image.repository" .)) ($image.tag | default .Chart.AppVersion) -}}
+{{- printf "%s:%s" ($image.repository | default (include "k0smotron.image.repository" .)) ($image.tag | default (include "k0smotron.image.tag" .)) -}}
 {{- end }}
 
 {{/*
