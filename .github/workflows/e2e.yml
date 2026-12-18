@@ -61,7 +61,7 @@ jobs:
       public_repo:    ${{ steps.get_config.outputs.public_repo }}
     steps:
       - name: Install yq
-        uses: mikefarah/yq@f2944b823f84906a127dbd29e4c2a3e60c4e550e # v4.54.3
+        uses: mikefarah/yq@c445872bc57a912fb752f753abb620fd249f8f09 # v4.55.1
 
       - name: Get testing configuration from maintainer approval comment
         id: get_config

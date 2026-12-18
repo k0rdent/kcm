@@ -338,6 +338,7 @@ func (r *ManagementReconciler) startDependentControllers(ctx context.Context, ma
 
 	l.Info("Provider has been successfully installed, so setting up controller for ClusterDeployment")
 	if err = (&ClusterDeploymentReconciler{
+		APIReader:                 r.APIReader,
 		SystemNamespace:           currentNamespace,
 		IsDisabledValidationWH:    r.IsDisabledValidationWH,
 		GlobalRegistry:            r.GlobalRegistry,

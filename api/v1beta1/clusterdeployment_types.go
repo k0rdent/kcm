@@ -104,6 +104,9 @@ const (
 	// CAPIClusterMissingReason indicates the underlying CAPI Cluster object is unexpectedly
 	// absent while the [ClusterDeployment] is still alive (e.g., it was deleted out-of-band).
 	CAPIClusterMissingReason = "CAPIClusterMissing"
+	// CAPIClusterRollingOutReason indicates that not every machine of the CAPI Cluster runs what the
+	// Helm release asks for yet, e.g. during an upgrade.
+	CAPIClusterRollingOutReason = "RollingOut"
 	// RBACPolicyPartiallyAppliedReason indicates the child cluster refused part or all of an [RBACPolicy] sync or revoke.
 	RBACPolicyPartiallyAppliedReason = "RBACPolicyPartiallyApplied"
 	// RBACPolicyClusterUnreachableReason indicates the failed requests of an [RBACPolicy] sync or

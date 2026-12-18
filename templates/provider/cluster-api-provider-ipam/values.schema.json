@@ -29,6 +29,17 @@
       "description": "Deployment-level overrides for the provider controller, including replicas, containers, and scheduling settings",
       "type": "object"
     },
+    "image": {
+      "description": "Image of the provider controller manager, \u003cglobal.registry\u003e/capi/cluster-api-ipam-in-cluster-controller:\u003ctag\u003e. Takes effect only if global.registry is set, otherwise the image from the provider components is used. An imageUrl of the manager container in deployment.containers takes precedence",
+      "type": "object",
+      "properties": {
+        "tag": {
+          "description": "Image tag. Defaults to the chart appVersion, which also sets the provider version and the tag of the provider components, so set this one to run a rebuilt image of the same version",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "manager": {
       "description": "Controller manager settings, such as feature gates, verbosity and other options",
       "type": "object"

@@ -100,6 +100,26 @@ func Test_capiClusterConditionDrifted(t *testing.T) {
 			cluster:     newCAPICluster(t, "a", readyConds),
 			wantChanged: true,
 		},
+		"capi cluster ready, current RollingOut -> no drift (the reconciler requeues it)": {
+			cd: newClusterDeployment(t, "a", withCondition(metav1.Condition{
+				Type:    kcmv1.CAPIClusterSummaryCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  kcmv1.CAPIClusterRollingOutReason,
+				Message: "MachineDeployment a-md has 2 Machines, 1 of them up to date and running, 2 desired",
+			})),
+			cluster: newCAPICluster(t, "a", readyConds),
+		},
+		"capi cluster not ready, current RollingOut -> drift": {
+			cd: newClusterDeployment(t, "a", withCondition(metav1.Condition{
+				Type:   kcmv1.CAPIClusterSummaryCondition,
+				Status: metav1.ConditionFalse,
+				Reason: kcmv1.CAPIClusterRollingOutReason,
+			})),
+			cluster: newCAPICluster(t, "a", []metav1.Condition{{
+				Type: clusterapiv1.ClusterInfrastructureReadyCondition, Status: metav1.ConditionFalse, Reason: "NotReady",
+			}}),
+			wantChanged: true,
+		},
 		"list error propagates": {
 			cd:         newClusterDeployment(t, "a"),
 			listErr:    errors.New("boom"),

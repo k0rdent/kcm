@@ -67,6 +67,11 @@ func Test_capiClusterEvent(t *testing.T) {
 			current:    summary(metav1.ConditionFalse, "IssuesReported", "* ControlPlaneMachinesReady: rolling out", 2),
 			wantReason: "CAPIClusterIsProvisioning",
 		},
+		"ready -> machines roll out": {
+			previous:   summary(metav1.ConditionTrue, "InfoReported", "", 1),
+			current:    summary(metav1.ConditionFalse, kcmv1.CAPIClusterRollingOutReason, "MachineDeployment a-md has 2 Machines", 2),
+			wantReason: "CAPIClusterIsRollingOut",
+		},
 		"reason change while not ready -> provisioning": {
 			previous:   summary(metav1.ConditionFalse, "UnknownReported", "* InfrastructureReady: unknown", 1),
 			current:    summary(metav1.ConditionFalse, "IssuesReported", "* InfrastructureReady: waiting", 1),
