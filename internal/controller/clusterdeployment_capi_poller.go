@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,7 +35,8 @@ import (
 // ClusterDeployment it fetches the CAPI Cluster from the cluster where it
 // lives (management or regional) and only emits the ClusterDeployment when
 // the computed CAPIClusterSummary condition would differ from the one
-// already set.
+// already set. A rollout of the machines is not looked at here: the reconciler
+// holds the condition at RollingOut and requeues until it is done.
 //
 // Regional clients are cached per region for the duration of a single tick.
 func (r *ClusterDeploymentReconciler) capiClusterPollEnqueue(ctx context.Context) ([]*kcmv1.ClusterDeployment, error) {
@@ -149,6 +151,10 @@ func (*ClusterDeploymentReconciler) capiClusterConditionDrifted(ctx context.Cont
 
 	if curr == nil {
 		return true, nil
+	}
+	if curr.Reason == kcmv1.CAPIClusterRollingOutReason && next.Status == metav1.ConditionTrue {
+		// the reconciler holds RollingOut over a True summary and requeues on its own until the Machines are rolled out
+		return false, nil
 	}
 
 	return curr.Status != next.Status || curr.Reason != next.Reason || curr.Message != next.Message, nil

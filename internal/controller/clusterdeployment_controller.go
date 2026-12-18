@@ -103,6 +103,7 @@ type clusterDeletionState struct {
 // ClusterDeploymentReconciler reconciles a ClusterDeployment object
 type ClusterDeploymentReconciler struct {
 	MgmtClient client.Client
+	APIReader  client.Reader // uncached, for the CAPI objects whose current state decides whether a rollout is done
 	helmActor
 
 	// childClientFactory builds a client.Client from child-cluster kubeconfig bytes. Defaulted to
@@ -1827,7 +1828,11 @@ func (r *ClusterDeploymentReconciler) aggregateCapiConditions(ctx context.Contex
 	}
 	cluster := &clusters.Items[0]
 
-	capiCondition, err := conditionsutil.GetCAPIClusterSummaryCondition(cd, cluster)
+	capiCondition, err := r.capiClusterSummary(ctx, scope, cluster)
+	if errors.Is(err, errRolloutCheck) {
+		setRolloutUnchecked(conditions, cd.Generation)
+		return false, err // already wrapped
+	}
 	if err != nil {
 		capiCondition = &metav1.Condition{
 			Type:               kcmv1.CAPIClusterSummaryCondition,
@@ -1861,6 +1866,8 @@ func capiClusterEvent(previous, current *metav1.Condition, deleting bool) (reaso
 		return "CAPIClusterIsReady", "Cluster has been provisioned", true
 	case deleting:
 		return "CAPIClusterIsDeleting", "Cluster is deleting", true
+	case current.Reason == kcmv1.CAPIClusterRollingOutReason:
+		return "CAPIClusterIsRollingOut", "Cluster is rolling out changes to its machines", true
 	default:
 		return "CAPIClusterIsProvisioning", "Cluster is provisioning", true
 	}
@@ -2048,6 +2055,7 @@ func (*ClusterDeploymentReconciler) setServicesCondition(cd *kcmv1.ClusterDeploy
 // updateStatus updates the status for the ClusterDeployment object.
 func (r *ClusterDeploymentReconciler) updateStatus(ctx context.Context, oldObj, newObj *kcmv1.ClusterDeployment, template *kcmv1.ClusterTemplate) error {
 	newObj.Status.ObservedGeneration = newObj.Generation
+	unsetOutdatedHelmReleaseReady(newObj)
 	newObj.Status.Conditions = conditionsutil.UpdateReadyCondition(newObj.Status.Conditions, newObj.Generation, handleClusterDeploymentFailedConditions)
 
 	if err := r.setAvailableUpgrades(ctx, newObj, template); err != nil {
@@ -2063,6 +2071,27 @@ func (r *ClusterDeploymentReconciler) updateStatus(ctx context.Context, oldObj, 
 	}
 
 	return nil
+}
+
+// unsetOutdatedHelmReleaseReady sets a HelmReleaseReady condition that is True for an older generation of cd
+// to Unknown. A reconcile that ended before the HelmRelease leaves it so, and the Ready condition of the
+// current generation must not be built on it.
+func unsetOutdatedHelmReleaseReady(cd *kcmv1.ClusterDeployment) {
+	if cd.Spec.DryRun || !cd.DeletionTimestamp.IsZero() {
+		return // the HelmRelease is not reconciled
+	}
+	cond := apimeta.FindStatusCondition(cd.Status.Conditions, kcmv1.HelmReleaseReadyCondition)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.ObservedGeneration == cd.Generation {
+		return
+	}
+	apimeta.SetStatusCondition(&cd.Status.Conditions, metav1.Condition{
+		Type:    kcmv1.HelmReleaseReadyCondition,
+		Status:  metav1.ConditionUnknown,
+		Reason:  kcmv1.ProgressingReason,
+		Message: fmt.Sprintf("HelmRelease %s/%s has not been reconciled for generation %d yet", cd.Namespace, cd.Name, cd.Generation),
+		// the generation it was last reconciled for
+		ObservedGeneration: cond.ObservedGeneration,
+	})
 }
 
 func handleClusterDeploymentFailedConditions(cond metav1.Condition) (errMsg, warning string) {
