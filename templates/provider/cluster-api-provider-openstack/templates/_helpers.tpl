@@ -51,14 +51,15 @@ Build the default deployment settings
 */}}
 {{- define "infrastructureProvider.deployment.default" -}}
 {{- $global := .Values.global | default dict -}}
-{{- $version := .Chart.AppVersion -}}
+{{- /* The image tag is a separate value from the appVersion, which also sets the provider version and the components tag */ -}}
+{{- $tag := (.Values.image | default dict).tag | default .Chart.AppVersion -}}
 
 {{- $deployment := dict -}}
 {{- $container := dict "name" "manager" -}}
 
 {{- /* Image */ -}}
 {{- if $global.registry }}
-{{- $_ := set $container "imageUrl" (printf "%s/capi/capi-openstack-controller:%s" $global.registry $version) -}}
+{{- $_ := set $container "imageUrl" (printf "%s/capi/capi-openstack-controller:%s" $global.registry $tag) -}}
 {{- end }}
 
 {{- /* Proxy env vars */ -}}

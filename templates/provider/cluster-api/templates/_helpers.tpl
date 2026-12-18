@@ -47,18 +47,30 @@ env:
 {{- end }}
 
 {{/*
+Image of the core provider manager container, empty when global.registry is not set, so the image from the provider
+components is kept. The tag is a separate value from the chart appVersion, since the appVersion also sets
+the CoreProvider version and the tag of the components to fetch
+*/}}
+{{- define "coreProvider.image" -}}
+{{- $global := .Values.global | default dict -}}
+{{- $image := .Values.image | default dict -}}
+{{- if $global.registry -}}
+{{- printf "%s/capi/cluster-api-controller:%s" $global.registry ($image.tag | default .Chart.AppVersion) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Build the default deployment settings
 */}}
 {{- define "coreProvider.deployment.default" -}}
 {{- $global := .Values.global | default dict -}}
-{{- $version := .Chart.AppVersion -}}
 
 {{- $deployment := dict -}}
 {{- $container := dict "name" "manager" -}}
 
 {{- /* Image */ -}}
-{{- if $global.registry }}
-{{- $_ := set $container "imageUrl" (printf "%s/capi/cluster-api-controller:%s" $global.registry $version) -}}
+{{- with (include "coreProvider.image" .) }}
+{{- $_ := set $container "imageUrl" . -}}
 {{- end }}
 
 {{- /* Proxy env vars */ -}}

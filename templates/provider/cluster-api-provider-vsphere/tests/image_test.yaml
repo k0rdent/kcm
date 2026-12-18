@@ -1,0 +1,81 @@
+suite: vSphere provider manager image
+templates:
+  - templates/provider.yaml
+
+tests:
+  - it: "builds the manager image from global.registry and the chart appVersion"
+    chart:
+      appVersion: v1.2.3
+    set:
+      global.registry: registry.example.com/k0rdent
+    asserts:
+      - isKind:
+          of: InfrastructureProvider
+      - equal:
+          path: spec.deployment.containers
+          value:
+            - name: manager
+              imageUrl: registry.example.com/k0rdent/capi/cluster-api-vsphere-controller:v1.2.3
+      - equal:
+          path: spec.version
+          value: v1.2.3
+      - equal:
+          path: spec.fetchConfig.oci
+          value: registry.example.com/k0rdent/capi/cluster-api-provider-vsphere-components:v1.2.3
+
+  - it: "uses image.tag for the manager image only, not for the provider version and components"
+    chart:
+      appVersion: v1.2.3
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v1.2.3-mirantis.1
+    asserts:
+      - equal:
+          path: spec.deployment.containers[0].imageUrl
+          value: registry.example.com/k0rdent/capi/cluster-api-vsphere-controller:v1.2.3-mirantis.1
+      - equal:
+          path: spec.version
+          value: v1.2.3
+      - equal:
+          path: spec.fetchConfig.oci
+          value: registry.example.com/k0rdent/capi/cluster-api-provider-vsphere-components:v1.2.3
+
+  - it: "keeps image.tag when deployment.containers overrides the manager container without imageUrl"
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v1.2.3-mirantis.1
+      deployment.containers:
+        - name: manager
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+    asserts:
+      - equal:
+          path: spec.deployment.containers
+          value:
+            - name: manager
+              imageUrl: registry.example.com/k0rdent/capi/cluster-api-vsphere-controller:v1.2.3-mirantis.1
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: 2Gi
+
+  - it: "uses the imageUrl of the manager container from deployment.containers over image.tag"
+    set:
+      global.registry: registry.example.com/k0rdent
+      image.tag: v1.2.3-mirantis.1
+      deployment.containers:
+        - name: manager
+          imageUrl: registry.example.com/custom/cluster-api-vsphere-controller:custom
+    asserts:
+      - equal:
+          path: spec.deployment.containers[0].imageUrl
+          value: registry.example.com/custom/cluster-api-vsphere-controller:custom
+
+  - it: "ignores image.tag and keeps the image from the provider components when global.registry is not set"
+    set:
+      image.tag: v1.2.3-mirantis.1
+    asserts:
+      - isNull:
+          path: spec.deployment
