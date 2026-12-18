@@ -1,0 +1,79 @@
+name: E2E Docker
+
+# CAPD builds the workload cluster out of containers on the runner and the
+# Credential the suite applies is a stub, so there is no secret to protect and
+# no cloud spend to authorize: unlike the provider e2e this runs on the ordinary
+# pull_request trigger, with no label and no approval gate.
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    branches:
+      - main
+      - 'release-*'
+    paths-ignore:
+      - 'config/**'
+      - '**.md'
+
+  # Nightly on main: catches what a pull request cannot -- a merge of two green
+  # branches, a sveltos or CAPI bump, a chart in the catalog moving under us.
+  schedule:
+    - cron: '17 4 * * *'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: e2e-docker-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: E2E / docker
+    # the schedule is bound to this repository: a fork with Actions enabled would
+    # otherwise burn its own minutes on the full docker suite every night.
+    if: ${{ github.event_name != 'schedule' || github.repository == 'k0rdent/kcm' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240   # 4h hard cap; ginkgo internal cap is 3h
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: '**/go.sum'
+
+      # No template, so the suite resolves the newest docker-hosted-cp
+      # ClusterTemplate itself and a chart bump does not have to be repeated here.
+      - name: Load testing configuration
+        run: |
+          E2E_CONFIG_B64="$(printf 'docker:\n- {}\n' | base64 -w 0)" make load-e2e-config
+
+      - name: Run E2E tests
+        env:
+          GINKGO_LABEL_FILTER: provider:docker
+        run: make test-e2e
+
+      - name: Archive test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: support-bundles-docker
+          path: "/home/runner/work/kcm/kcm/support-bundle-*"
+          retention-days: 1
+          overwrite: true
