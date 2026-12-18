@@ -17,9 +17,10 @@
 # Adds the conversion webhook to every generated CRD that serves more than one
 # version. The endpoint is served by the KCM webhook server and signed by its
 # certificate. Unconditional on purpose: the chart is also installed by a plain
-# `helm install`, with the admission webhook off, before the Management turns it
-# on, and the strategy must not flip with that switch. The API server only
-# calls the webhook for a request in a version other than the stored one.
+# `helm install`, with no webhook server yet, before the Management turns it on
+# (conversionWebhook.enabled, apart from the admission webhook), and the strategy
+# must not flip with that switch. The API server only calls the webhook for a
+# request in a version other than the stored one.
 # Run by `make manifests` after controller-gen, on the chart's CRD files.
 set -euo pipefail
 

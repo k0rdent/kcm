@@ -172,6 +172,7 @@ spec:
 		Metrics: metricsserver.Options{BindAddress: "0"},
 	})
 	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(SetupConversionWithManager(mgr)).To(Succeed())
 	g.Expect((&ClusterDeploymentValidator{}).SetupWebhookWithManager(mgr)).To(Succeed())
 	g.Expect((&MultiClusterServiceValidator{}).SetupWebhookWithManager(mgr)).To(Succeed())
 	mgrCtx, stop := context.WithCancel(ctx)
@@ -423,4 +424,74 @@ func legacyCRD(crd *apiextv1.CustomResourceDefinition) *apiextv1.CustomResourceD
 	version := &old.Spec.Versions[0]
 	version.Storage, version.Deprecated, version.DeprecationWarning = true, false, nil
 	return old
+}
+
+// TestConversionWithoutAdmission serves the conversion alone, as with the admission
+// webhook turned off: an object stored as v1beta1 must still be readable as v1beta2.
+func TestConversionWithoutAdmission(t *testing.T) {
+	g := NewWithT(t)
+	const name = "multiclusterservices.k0rdent.mirantis.com"
+
+	chartCRDs, err := crds.Load(filepath.Join("..", "..", "templates", "provider", "kcm", "templates", "crds"))
+	g.Expect(err).NotTo(HaveOccurred())
+	i := slices.IndexFunc(chartCRDs, func(crd *apiextv1.CustomResourceDefinition) bool { return crd.Name == name })
+	g.Expect(i).To(BeNumerically(">=", 0))
+	current := chartCRDs[i]
+
+	env := &envtest.Environment{CRDs: []*apiextv1.CustomResourceDefinition{legacyCRD(current)}}
+	cfg, err := env.Start()
+	g.Expect(err).NotTo(HaveOccurred())
+	t.Cleanup(func() { _ = env.Stop() })
+
+	scheme := runtime.NewScheme()
+	utilruntime.Must(apiextv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
+	cl, err := client.New(cfg, client.Options{Scheme: scheme})
+	g.Expect(err).NotTo(HaveOccurred())
+	ctx := t.Context()
+
+	legacy := &kcmv1.MultiClusterService{
+		Name: "legacy",
+		Spec: kcmv1.MultiClusterServiceSpec{ServiceSpec: kcmv1.ServiceSpec{Priority: 50}}, //nolint:staticcheck // SA1019: a legacy object is what is stored
+	}
+	g.Expect(cl.Create(ctx, legacy)).To(Succeed())
+
+	opts := &env.WebhookInstallOptions
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme: scheme,
+		WebhookServer: webhook.NewServer(webhook.Options{
+			Host:    opts.LocalServingHost,
+			Port:    opts.LocalServingPort,
+			CertDir: opts.LocalServingCertDir,
+		}),
+		Metrics: metricsserver.Options{BindAddress: "0"},
+	})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(SetupConversionWithManager(mgr)).To(Succeed())
+	mgrCtx, stop := context.WithCancel(ctx)
+	t.Cleanup(stop)
+	go func() { _ = mgr.Start(mgrCtx) }()
+
+	installed := new(apiextv1.CustomResourceDefinition)
+	g.Expect(cl.Get(ctx, client.ObjectKey{Name: name}, installed)).To(Succeed())
+	installed.Spec = *current.Spec.DeepCopy()
+	installed.Spec.Conversion = &apiextv1.CustomResourceConversion{
+		Strategy: apiextv1.WebhookConverter,
+		Webhook: &apiextv1.WebhookConversion{
+			ClientConfig: &apiextv1.WebhookClientConfig{
+				URL:      new("https://" + net.JoinHostPort(opts.LocalServingHost, strconv.Itoa(opts.LocalServingPort)) + "/convert"),
+				CABundle: opts.LocalServingCAData,
+			},
+			ConversionReviewVersions: []string{"v1"},
+		},
+	}
+	g.Expect(cl.Update(ctx, installed)).To(Succeed())
+
+	g.Eventually(func(g Gomega) {
+		mcs := new(kcmv2.MultiClusterService)
+		g.Expect(cl.Get(ctx, client.ObjectKey{Name: "legacy"}, mcs)).To(Succeed())
+		g.Expect(mcs.Spec.ServiceSpec.Provider.Config).NotTo(BeNil())
+		g.Expect(mcs.Spec.ServiceSpec.Provider.Config.Raw).To(MatchJSON(`{"priority":50}`))
+	}).Should(Succeed())
 }

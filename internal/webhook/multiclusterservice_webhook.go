@@ -35,7 +35,6 @@ func (v *MultiClusterServiceValidator) SetupWebhookWithManager(mgr ctrl.Manager)
 	}
 	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.MultiClusterService{}).
 		WithValidator(v).
-		WithConverter(newMultiClusterServiceConverter).
 		Complete()
 }
 

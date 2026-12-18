@@ -270,6 +270,42 @@ func Test_getComponentValues_CoreKCMProcessesOnlyNestedRegionalValues(t *testing
 	}
 }
 
+// The conversion webhook follows cert-manager, not the admission webhook the user can turn off.
+func Test_getComponentValues_CoreKCMWebhooks(t *testing.T) {
+	enabled, disabled := map[string]any{"enabled": true}, map[string]any{"enabled": false}
+
+	for name, tc := range map[string]struct {
+		config                        string
+		certManagerInstalled          bool
+		wantAdmission, wantConversion any
+	}{
+		"cert-manager is not ready: neither": {config: `{}`},
+		"cert-manager is ready: both": {
+			config: `{}`, certManagerInstalled: true,
+			wantAdmission: enabled, wantConversion: enabled,
+		},
+		"admission turned off: the conversion stays": {
+			config: `{"admissionWebhook":{"enabled":false}}`, certManagerInstalled: true,
+			wantAdmission: disabled, wantConversion: enabled,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			componentValues, err := getComponentValues(
+				t.Context(),
+				kcmv1.CoreKCMName,
+				&apiextv1.JSON{Raw: []byte(tc.config)},
+				ReconcileComponentsOpts{CertManagerInstalled: tc.certManagerInstalled},
+			)
+			require.NoError(t, err)
+
+			values := make(map[string]any)
+			require.NoError(t, json.Unmarshal(componentValues.Raw, &values))
+			require.Equal(t, tc.wantAdmission, values["admissionWebhook"])
+			require.Equal(t, tc.wantConversion, values["conversionWebhook"])
+		})
+	}
+}
+
 func Test_getComponentValues_EnableProvidersReload(t *testing.T) {
 	tests := []struct {
 		name                           string

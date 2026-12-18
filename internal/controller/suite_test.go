@@ -181,6 +181,8 @@ var _ = BeforeSuite(func() {
 	err = kcmv2.SetupIndexers(ctx, mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	Expect(kcmwebhook.SetupConversionWithManager(mgr)).To(Succeed())
+
 	err = (&kcmwebhook.ClusterDeploymentValidator{}).SetupWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 

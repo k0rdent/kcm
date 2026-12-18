@@ -102,6 +102,7 @@ func main() {
 		validateClusterUpgradePath          bool
 		kcmTemplatesChartName               string
 		enableWebhook                       bool
+		enableConversionWebhook             bool
 		webhookPort                         int
 		webhookCertDir                      string
 		pprofBindAddress                    string
@@ -148,6 +149,8 @@ func main() {
 	flag.StringVar(&kcmTemplatesChartName, "kcm-templates-chart-name", "kcm-templates",
 		"The name of the helm chart with KCM Templates.")
 	flag.BoolVar(&enableWebhook, "enable-webhook", true, "Enable admission webhook.")
+	flag.BoolVar(&enableConversionWebhook, "enable-conversion-webhook", true,
+		"Serve the conversion webhook of the APIs with more than one version; always served with the admission webhook.")
 	flag.IntVar(&webhookPort, "webhook-port", 9443, "Admission webhook port.")
 	flag.StringVar(&webhookCertDir, "webhook-cert-dir", "/tmp/k8s-webhook-server/serving-certs/",
 		"Webhook cert dir, only used when webhook-port is specified.")
@@ -251,7 +254,9 @@ func main() {
 		},
 	}
 
-	if enableWebhook {
+	// admission cannot run without the server that serves the conversion
+	enableConversionWebhook = enableConversionWebhook || enableWebhook
+	if enableConversionWebhook {
 		managerOpts.WebhookServer = webhook.NewServer(webhook.Options{
 			Port:    webhookPort,
 			TLSOpts: tlsOpts,
@@ -319,6 +324,13 @@ func main() {
 	if err := mgr.Add(kubeutil.RESTMapperCacheSweeper()); err != nil {
 		setupLog.Error(err, "unable to add RESTMapper cache sweeper")
 		os.Exit(1)
+	}
+
+	if enableConversionWebhook {
+		if err := kcmwebhook.SetupConversionWithManager(mgr); err != nil {
+			setupLog.Error(err, "failed to setup conversion webhook")
+			os.Exit(1)
+		}
 	}
 
 	if enableWebhook {

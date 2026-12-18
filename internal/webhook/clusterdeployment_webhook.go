@@ -53,7 +53,6 @@ func (v *ClusterDeploymentValidator) SetupWebhookWithManager(mgr ctrl.Manager) e
 	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.ClusterDeployment{}).
 		WithValidator(v).
 		WithDefaulter(v).
-		WithConverter(newClusterDeploymentConverter).
 		Complete()
 }
 
