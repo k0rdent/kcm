@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -411,24 +412,66 @@ func Test_aggregateCapiConditions_rolloutReadOrder(t *testing.T) {
 
 func Test_aggregateCapiConditions_rolloutUnknown(t *testing.T) {
 	t.Parallel()
-	g := NewWithT(t)
 
-	cl := newRolloutObjects(t).client(interceptor.Funcs{
-		List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, ok := list.(*clusterapiv1.MachineList); ok {
-				return errors.New("boom")
-			}
-			return cl.List(ctx, list, opts...)
+	rollingOut := metav1.Condition{
+		Type: kcmv1.CAPIClusterSummaryCondition, Status: metav1.ConditionFalse, Reason: kcmv1.CAPIClusterRollingOutReason,
+		Message: "control plane Machine a-cp-0 is Updating", ObservedGeneration: 2,
+	}
+	for name, tc := range map[string]struct {
+		stored *metav1.Condition
+		want   metav1.Condition // Type, Status, Reason and Message compared
+	}{
+		// a True one may come from before the HelmRelease applied the generation: Ready must not survive on it
+		"True for an older generation": {
+			stored: &metav1.Condition{Type: kcmv1.CAPIClusterSummaryCondition, Status: metav1.ConditionTrue, Reason: "InfoReported", ObservedGeneration: 1},
+			want:   metav1.Condition{Status: metav1.ConditionUnknown, Reason: kcmv1.ProgressingReason},
 		},
-	})
+		"True for the current generation": {
+			stored: &metav1.Condition{Type: kcmv1.CAPIClusterSummaryCondition, Status: metav1.ConditionTrue, Reason: "InfoReported", ObservedGeneration: 2},
+			want:   metav1.Condition{Status: metav1.ConditionUnknown, Reason: kcmv1.ProgressingReason},
+		},
+		"none": {
+			want: metav1.Condition{Status: metav1.ConditionUnknown, Reason: kcmv1.ProgressingReason},
+		},
+		"RollingOut, kept as it is": {
+			stored: &rollingOut,
+			want:   rollingOut,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := NewWithT(t)
 
-	// Ready on the previous generation must not survive a check that could not be made
-	cd := newClusterDeployment(t, "a", withCondition(metav1.Condition{
-		Type: kcmv1.CAPIClusterSummaryCondition, Status: metav1.ConditionTrue, Reason: "InfoReported",
-	}))
-	_, err := (&ClusterDeploymentReconciler{APIReader: cl}).aggregateCapiConditions(t.Context(), &clusterScope{cd: cd, rgnClient: cl})
-	g.Expect(err).To(MatchError(ContainSubstring("failed to list Machines: boom")))
-	g.Expect(apimeta.IsStatusConditionFalse(cd.Status.Conditions, kcmv1.CAPIClusterSummaryCondition)).To(BeTrue())
+			cl := newRolloutObjects(t).client(interceptor.Funcs{
+				List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, ok := list.(*clusterapiv1.MachineList); ok {
+						return errors.New("boom")
+					}
+					return cl.List(ctx, list, opts...)
+				},
+			})
+
+			cd := newClusterDeployment(t, "a")
+			cd.Generation = 2
+			if tc.stored != nil {
+				apimeta.SetStatusCondition(&cd.Status.Conditions, *tc.stored)
+			}
+			_, err := (&ClusterDeploymentReconciler{APIReader: cl}).aggregateCapiConditions(t.Context(), &clusterScope{cd: cd, rgnClient: cl})
+			g.Expect(err).To(MatchError(ContainSubstring("failed to check the rollout of CAPI Cluster default/a: failed to list Machines: boom")))
+
+			got := apimeta.FindStatusCondition(cd.Status.Conditions, kcmv1.CAPIClusterSummaryCondition)
+			g.Expect(got).NotTo(BeNil())
+			g.Expect(got.Status).To(Equal(tc.want.Status))
+			g.Expect(got.Reason).To(Equal(tc.want.Reason))
+			if tc.want.Message != "" {
+				g.Expect(got.Message).To(Equal(tc.want.Message))
+			}
+			// the error is logged by the caller, not written to the status
+			g.Expect(got.Message).NotTo(ContainSubstring("boom"))
+			g.Expect(conditionsutil.UpdateReadyCondition(cd.Status.Conditions, cd.Generation, handleClusterDeploymentFailedConditions)).
+				NotTo(ContainElement(HaveField("Status", metav1.ConditionTrue)), "no condition, Ready included, may read True")
+		})
+	}
 }
 
 func Test_Reconcile_notReadyForGenerationNotReconciled(t *testing.T) {

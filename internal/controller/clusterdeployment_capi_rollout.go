@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -58,7 +59,7 @@ func (r *ClusterDeploymentReconciler) capiClusterSummary(ctx context.Context, sc
 	}
 	pending, err := capiRolloutPending(ctx, reader, scope.rgnClient.RESTMapper(), cd, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check the rollout of CAPI Cluster %s: %w", client.ObjectKeyFromObject(cluster), err)
+		return nil, fmt.Errorf("%w of CAPI Cluster %s: %w", errRolloutCheck, client.ObjectKeyFromObject(cluster), err)
 	}
 	if len(pending) > 0 {
 		condition.Status = metav1.ConditionFalse
@@ -66,6 +67,27 @@ func (r *ClusterDeploymentReconciler) capiClusterSummary(ctx context.Context, sc
 		condition.Message = rolloutMessage(pending)
 	}
 	return condition, nil
+}
+
+// errRolloutCheck is the error of a rollout check that could not be made. It leaves the CAPIClusterSummary
+// condition as it is, unless that one is True: see setRolloutUnchecked.
+var errRolloutCheck = errors.New("failed to check the rollout")
+
+// setRolloutUnchecked sets the CAPIClusterSummary condition in conditions to Unknown after a failed rollout
+// check if it is True or missing, and leaves it as it is otherwise. A True one is not kept: it may have been
+// computed before the HelmRelease applied the current generation, so it could report Ready while the Machines
+// roll out. The error itself is returned to the caller and logged, not written to the status.
+func setRolloutUnchecked(conditions *[]metav1.Condition, generation int64) {
+	if cond := apimeta.FindStatusCondition(*conditions, kcmv1.CAPIClusterSummaryCondition); cond != nil && cond.Status != metav1.ConditionTrue {
+		return
+	}
+	apimeta.SetStatusCondition(conditions, metav1.Condition{
+		Type:               kcmv1.CAPIClusterSummaryCondition,
+		Status:             metav1.ConditionUnknown,
+		Reason:             kcmv1.ProgressingReason,
+		ObservedGeneration: generation,
+		Message:            "Could not check whether every Machine is rolled out, retrying",
+	})
 }
 
 // maxRolloutDetails is how many pending items the condition names. Its message has a maximum length, and an

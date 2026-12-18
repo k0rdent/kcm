@@ -1829,6 +1829,10 @@ func (r *ClusterDeploymentReconciler) aggregateCapiConditions(ctx context.Contex
 	cluster := &clusters.Items[0]
 
 	capiCondition, err := r.capiClusterSummary(ctx, scope, cluster)
+	if errors.Is(err, errRolloutCheck) {
+		setRolloutUnchecked(conditions, cd.Generation)
+		return false, err // already wrapped
+	}
 	if err != nil {
 		capiCondition = &metav1.Condition{
 			Type:               kcmv1.CAPIClusterSummaryCondition,

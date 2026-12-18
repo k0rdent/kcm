@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -150,6 +151,10 @@ func (*ClusterDeploymentReconciler) capiClusterConditionDrifted(ctx context.Cont
 
 	if curr == nil {
 		return true, nil
+	}
+	if curr.Reason == kcmv1.CAPIClusterRollingOutReason && next.Status == metav1.ConditionTrue {
+		// the reconciler holds RollingOut over a True summary and requeues on its own until the Machines are rolled out
+		return false, nil
 	}
 
 	return curr.Status != next.Status || curr.Reason != next.Reason || curr.Message != next.Message, nil
