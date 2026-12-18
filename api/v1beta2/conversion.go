@@ -17,6 +17,7 @@ package v1beta2
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
@@ -32,15 +33,25 @@ const (
 	legacyDefaultPriority = 100
 )
 
+// ProviderConfigFromDeprecatedFieldsAnnotation marks an object whose provider.config
+// was made by conversion out of the deprecated v1beta1 serviceSpec fields. For such an
+// object v1beta1 keeps serving those fields and takes changes to them; a provider.config
+// its author wrote is left alone, the deprecated fields next to it ignored as they always were.
+const ProviderConfigFromDeprecatedFieldsAnnotation = "k0rdent.mirantis.com/provider-config-from-deprecated-fields"
+
 // ConvertClusterDeploymentFromV1beta1 fills dst from src, folding the deprecated
 // Sveltos fields of src into dst's provider config (see [ServiceSpecFromV1beta1]).
 func ConvertClusterDeploymentFromV1beta1(src *kcmv1.ClusterDeployment, dst *ClusterDeployment) error {
-	serviceSpec, err := ServiceSpecFromV1beta1(src.Spec.ServiceSpec)
+	serviceSpec, folded, err := ServiceSpecFromV1beta1(src.Spec.ServiceSpec, src.Annotations)
 	if err != nil {
 		return fmt.Errorf("ClusterDeployment %s/%s: %w", src.Namespace, src.Name, err)
 	}
 
 	dst.ObjectMeta = *src.ObjectMeta.DeepCopy()
+	delete(dst.Annotations, ProviderConfigFromDeprecatedFieldsAnnotation)
+	if folded {
+		dst.Annotations = markFolded(dst.Annotations)
+	}
 	dst.Spec = ClusterDeploymentSpec{
 		Config:               src.Spec.Config.DeepCopy(),
 		PropagateCredentials: src.Spec.PropagateCredentials,
@@ -59,8 +70,8 @@ func ConvertClusterDeploymentFromV1beta1(src *kcmv1.ClusterDeployment, dst *Clus
 	return nil
 }
 
-// ConvertClusterDeploymentToV1beta1 fills dst from src. The deprecated fields of
-// dst stay empty: whatever src carries in provider.config is left there.
+// ConvertClusterDeploymentToV1beta1 fills dst from src, moving a provider config that
+// conversion made back into the deprecated fields (see [ServiceSpecToV1beta1]).
 func ConvertClusterDeploymentToV1beta1(src *ClusterDeployment, dst *kcmv1.ClusterDeployment) {
 	dst.ObjectMeta = *src.ObjectMeta.DeepCopy()
 	dst.Spec = kcmv1.ClusterDeploymentSpec{
@@ -73,7 +84,7 @@ func ConvertClusterDeploymentToV1beta1(src *ClusterDeployment, dst *kcmv1.Cluste
 		DataSource:           src.Spec.DataSource,
 		AuditPolicy:          src.Spec.AuditPolicy,
 		RBACPolicy:           src.Spec.RBACPolicy,
-		ServiceSpec:          ServiceSpecToV1beta1(src.Spec.ServiceSpec),
+		ServiceSpec:          ServiceSpecToV1beta1(src.Spec.ServiceSpec, src.Annotations),
 		DryRun:               src.Spec.DryRun,
 		CleanupOnDeletion:    src.Spec.CleanupOnDeletion,
 	}
@@ -83,12 +94,16 @@ func ConvertClusterDeploymentToV1beta1(src *ClusterDeployment, dst *kcmv1.Cluste
 // ConvertMultiClusterServiceFromV1beta1 fills dst from src, folding the deprecated
 // Sveltos fields of src into dst's provider config (see [ServiceSpecFromV1beta1]).
 func ConvertMultiClusterServiceFromV1beta1(src *kcmv1.MultiClusterService, dst *MultiClusterService) error {
-	serviceSpec, err := ServiceSpecFromV1beta1(src.Spec.ServiceSpec)
+	serviceSpec, folded, err := ServiceSpecFromV1beta1(src.Spec.ServiceSpec, src.Annotations)
 	if err != nil {
 		return fmt.Errorf("MultiClusterService %s: %w", src.Name, err)
 	}
 
 	dst.ObjectMeta = *src.ObjectMeta.DeepCopy()
+	delete(dst.Annotations, ProviderConfigFromDeprecatedFieldsAnnotation)
+	if folded {
+		dst.Annotations = markFolded(dst.Annotations)
+	}
 	dst.Spec = MultiClusterServiceSpec{
 		ClusterSelector:                *src.Spec.ClusterSelector.DeepCopy(),
 		DependsOn:                      append([]string(nil), src.Spec.DependsOn...),
@@ -99,14 +114,14 @@ func ConvertMultiClusterServiceFromV1beta1(src *kcmv1.MultiClusterService, dst *
 	return nil
 }
 
-// ConvertMultiClusterServiceToV1beta1 fills dst from src. The deprecated fields of
-// dst stay empty: whatever src carries in provider.config is left there.
+// ConvertMultiClusterServiceToV1beta1 fills dst from src, moving a provider config that
+// conversion made back into the deprecated fields (see [ServiceSpecToV1beta1]).
 func ConvertMultiClusterServiceToV1beta1(src *MultiClusterService, dst *kcmv1.MultiClusterService) {
 	dst.ObjectMeta = *src.ObjectMeta.DeepCopy()
 	dst.Spec = kcmv1.MultiClusterServiceSpec{
 		ClusterSelector:                *src.Spec.ClusterSelector.DeepCopy(),
 		DependsOn:                      append([]string(nil), src.Spec.DependsOn...),
-		ServiceSpec:                    ServiceSpecToV1beta1(src.Spec.ServiceSpec),
+		ServiceSpec:                    ServiceSpecToV1beta1(src.Spec.ServiceSpec, src.Annotations),
 		KeepServicesOnSelectorMismatch: src.Spec.KeepServicesOnSelectorMismatch,
 	}
 	dst.Status = *src.Status.DeepCopy()
@@ -114,38 +129,154 @@ func ConvertMultiClusterServiceToV1beta1(src *MultiClusterService, dst *kcmv1.Mu
 
 // ServiceSpecFromV1beta1 converts a v1beta1 ServiceSpec. The deprecated Sveltos
 // fields are moved into provider.config, but only for a spec that names no provider
-// and has no config: that is the only case in which v1beta1 ever honoured them,
-// everywhere else they were ignored, and so they are dropped here.
-func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec) (ServiceSpec, error) {
+// and has no config of its own: that is the only case in which v1beta1 ever honoured
+// them, everywhere else they were ignored, and so they are dropped here.
+//
+// The annotations of the object tell whether the config of src was made here before
+// (see [ProviderConfigFromDeprecatedFieldsAnnotation]): the fields then go on top of it.
+// The result tells whether the config of the converted spec is of that kind.
+func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec, annotations map[string]string) (ServiceSpec, bool, error) {
+	folded := isFolded(annotations)
 	dst := ServiceSpec{
 		Provider:       *src.Provider.DeepCopy(),
 		Services:       copyServices(src.Services),
 		Reconciliation: src.Reconciliation,
 	}
 
-	if src.Provider.Name != "" || src.Provider.Config != nil {
-		return dst, nil
+	if src.Provider.Name != "" {
+		return dst, folded, nil
+	}
+	cfg := make(map[string]json.RawMessage)
+	if src.Provider.Config != nil {
+		var ok bool
+		// a config that is not an object has no place for the fields
+		if cfg, ok = decodeObject(src.Provider.Config.Raw); !folded || !ok {
+			return dst, false, nil
+		}
 	}
 
-	cfg := LegacyProviderConfig(src)
+	for key, value := range LegacyProviderConfig(src) {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return ServiceSpec{}, false, fmt.Errorf("failed to marshal the deprecated serviceSpec field %s into provider config: %w", key, err)
+		}
+		cfg[key] = raw
+	}
 	if len(cfg) == 0 {
-		return dst, nil
+		dst.Provider.Config = nil
+		return dst, false, nil
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
-		return ServiceSpec{}, fmt.Errorf("failed to marshal the deprecated serviceSpec fields into provider config: %w", err)
+		return ServiceSpec{}, false, fmt.Errorf("failed to marshal the deprecated serviceSpec fields into provider config: %w", err)
 	}
 	dst.Provider.Config = &apiextv1.JSON{Raw: raw}
-	return dst, nil
+	return dst, true, nil
 }
 
-// ServiceSpecToV1beta1 converts a v1beta2 ServiceSpec; the deprecated fields stay empty.
-func ServiceSpecToV1beta1(src ServiceSpec) kcmv1.ServiceSpec {
-	return kcmv1.ServiceSpec{
+// ServiceSpecToV1beta1 converts a v1beta2 ServiceSpec. For an object annotated with
+// [ProviderConfigFromDeprecatedFieldsAnnotation] the keys of provider.config go back
+// into the deprecated fields they came from, so that v1beta1 reads what it wrote.
+// A key stays in the config when its value would not come back the same: one the
+// field cannot hold, or a CRD default, which is never folded.
+//
+//nolint:staticcheck // SA1019: the deprecated fields are exactly what is being converted.
+func ServiceSpecToV1beta1(src ServiceSpec, annotations map[string]string) kcmv1.ServiceSpec {
+	dst := kcmv1.ServiceSpec{
 		Provider:       *src.Provider.DeepCopy(),
 		Services:       copyServices(src.Services),
 		Reconciliation: src.Reconciliation,
 	}
+
+	// a named provider never had the fields honoured
+	if !isFolded(annotations) || src.Provider.Name != "" || src.Provider.Config == nil {
+		return dst
+	}
+	cfg, ok := decodeObject(src.Provider.Config.Raw)
+	if !ok {
+		return dst
+	}
+
+	for key, raw := range cfg {
+		// the config shares its keys with the fields
+		single, err := json.Marshal(map[string]json.RawMessage{key: raw})
+		if err != nil {
+			continue
+		}
+		var field kcmv1.ServiceSpec
+		if json.Unmarshal(single, &field) != nil {
+			continue
+		}
+		back, ok := LegacyProviderConfig(field)[key]
+		if !ok || !sameJSON(back, raw) {
+			continue
+		}
+		delete(cfg, key)
+
+		switch key {
+		case "syncMode":
+			dst.SyncMode = field.SyncMode
+		case "templateResourceRefs":
+			dst.TemplateResourceRefs = field.TemplateResourceRefs
+		case "policyRefs":
+			dst.PolicyRefs = field.PolicyRefs
+		case "driftIgnore":
+			dst.DriftIgnore = field.DriftIgnore
+		case "driftExclusions":
+			dst.DriftExclusions = field.DriftExclusions
+		case "priority":
+			dst.Priority = field.Priority
+		case "stopOnConflict":
+			dst.StopOnConflict = field.StopOnConflict
+		case "continueOnError":
+			dst.ContinueOnError = field.ContinueOnError
+		}
+	}
+
+	dst.Provider.Config = nil
+	if len(cfg) > 0 {
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			// the values were just decoded; should that ever fail, serve the config as stored
+			return ServiceSpecToV1beta1(src, nil)
+		}
+		dst.Provider.Config = &apiextv1.JSON{Raw: raw}
+	}
+	return dst
+}
+
+// decodeObject tells whether raw is a JSON object, and returns its keys.
+func decodeObject(raw []byte) (map[string]json.RawMessage, bool) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+		return nil, false
+	}
+	return object, true
+}
+
+// sameJSON tells whether value serializes to what raw holds.
+func sameJSON(value any, raw json.RawMessage) bool {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return false
+	}
+	var a, b any
+	if json.Unmarshal(encoded, &a) != nil || json.Unmarshal(raw, &b) != nil {
+		return false
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func isFolded(annotations map[string]string) bool {
+	return annotations[ProviderConfigFromDeprecatedFieldsAnnotation] == "true"
+}
+
+func markFolded(annotations map[string]string) map[string]string {
+	if annotations == nil {
+		annotations = make(map[string]string, 1)
+	}
+	annotations[ProviderConfigFromDeprecatedFieldsAnnotation] = "true"
+	return annotations
 }
 
 // LegacyProviderConfig renders the deprecated fields of src as the provider.config

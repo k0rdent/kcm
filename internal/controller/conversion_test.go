@@ -50,7 +50,7 @@ var _ = Describe("MultiClusterService conversion", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, legacy)).To(Succeed())
 		Expect(legacy.Spec.ServiceSpec.Provider.Config).NotTo(BeNil())
 		Expect(legacy.Spec.ServiceSpec.Provider.Config.Raw).To(MatchJSON(`{"priority":50}`))
-		// Conversion does not unfold the config, and the v1beta1 defaults only apply on writes.
+		// A config written through v1beta2 is not unfolded, and the v1beta1 defaults only apply on writes.
 		Expect(legacy.Spec.ServiceSpec.Priority).To(BeZero()) //nolint:staticcheck // the deprecated field is under test
 	})
 
@@ -76,6 +76,11 @@ var _ = Describe("MultiClusterService conversion", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, mcs)).To(Succeed())
 		Expect(mcs.Spec.ServiceSpec.Provider.Config).NotTo(BeNil())
 		Expect(mcs.Spec.ServiceSpec.Provider.Config.Raw).To(MatchJSON(`{"priority":50}`))
+
+		By("serving the field back through v1beta1")
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, legacy)).To(Succeed())
+		Expect(legacy.Spec.ServiceSpec.Priority).To(BeEquivalentTo(50)) //nolint:staticcheck // the deprecated field is under test
+		Expect(legacy.Spec.ServiceSpec.Provider.Config).To(BeNil())
 	})
 })
 

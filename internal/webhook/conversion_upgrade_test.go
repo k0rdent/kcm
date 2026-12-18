@@ -27,7 +27,6 @@ import (
 	. "github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -292,6 +291,14 @@ spec:
 		return v
 	}
 
+	legacyPriority := func(g Gomega, name string) int64 {
+		v, _, _ := unstructured.NestedInt64(read(g, mcs, legacyVersion, name).Object, "spec", "serviceSpec", "priority")
+		return v
+	}
+	folded := func(g Gomega, version, name string) bool {
+		return read(g, mcs, version, name).GetAnnotations()[kcmv2.ProviderConfigFromDeprecatedFieldsAnnotation] == "true"
+	}
+
 	t.Run("v1beta1 change of a deprecated field of a legacy object is folded", func(t *testing.T) {
 		g := NewWithT(t)
 		g.Expect(setPriority(g, "changed", 60)).To(Succeed())
@@ -304,27 +311,67 @@ spec:
 		obj.SetLabels(map[string]string{"touched": "true"})
 		g.Expect(cl.Update(ctx, obj)).To(Succeed())
 
-		// Stored as v1beta2 now, so the v1beta1 view is a conversion of it.
-		obj = read(g, mcs, legacyVersion, "folded")
-		priority, _, _ := unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "priority")
-		g.Expect(priority).NotTo(BeEquivalentTo(50))
-		priority, _, _ = unstructured.NestedInt64(obj.Object, "spec", "serviceSpec", "provider", "config", "priority")
-		g.Expect(priority).To(BeEquivalentTo(50))
+		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(50))
+		g.Expect(folded(g, "v1beta2", "folded")).To(BeTrue())
 	})
 
-	// "folded" has a provider.config from here on: its deprecated fields are no longer folded.
-	t.Run("v1beta1 apply of the value provider.config holds is accepted", func(t *testing.T) {
+	// Stored as v1beta2 from here on, the v1beta1 view of "folded" is a conversion of it.
+	t.Run("v1beta1 reads the deprecated fields it wrote", func(t *testing.T) {
+		g := NewWithT(t)
+		spec, _, _ := unstructured.NestedMap(read(g, mcs, legacyVersion, "folded").Object, "spec", "serviceSpec")
+		g.Expect(spec).To(HaveKeyWithValue("syncMode", "OneTime"))
+		g.Expect(spec).To(HaveKeyWithValue("priority", BeEquivalentTo(50)))
+		g.Expect(spec).To(HaveKeyWithValue("stopOnConflict", true))
+		g.Expect(spec).To(HaveKeyWithValue("continueOnError", true))
+		g.Expect(spec).To(HaveKey("driftExclusions"))
+		g.Expect(spec).NotTo(HaveKey("provider"))
+	})
+
+	// What a chart does on its upgrade: the same manifest again, then a changed one.
+	t.Run("v1beta1 apply of the same and of a changed deprecated field takes effect", func(t *testing.T) {
 		g := NewWithT(t)
 		g.Expect(setPriority(g, "folded", 50)).To(Succeed())
 		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(50))
+
+		g.Expect(setPriority(g, "folded", 60)).To(Succeed())
+		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(60))
+		g.Expect(legacyPriority(g, "folded")).To(BeEquivalentTo(60))
 	})
 
-	t.Run("v1beta1 change of a deprecated field provider.config holds is rejected", func(t *testing.T) {
+	t.Run("a key added through v1beta2 survives a v1beta1 write", func(t *testing.T) {
 		g := NewWithT(t)
-		err := setPriority(g, "folded", 60)
-		g.Expect(apierrors.IsForbidden(err)).To(BeTrue(), "%v", err)
-		g.Expect(err.Error()).To(ContainSubstring("the deprecated field priority is ignored and differs from provider.config"))
-		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(50))
+		obj := read(g, mcs, "v1beta2", "folded")
+		g.Expect(unstructured.SetNestedField(obj.Object, true, "spec", "serviceSpec", "provider", "config", "extra")).To(Succeed())
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+		g.Expect(setPriority(g, "folded", 70)).To(Succeed())
+		config, _, _ := unstructured.NestedMap(read(g, mcs, "v1beta2", "folded").Object, "spec", "serviceSpec", "provider", "config")
+		g.Expect(config).To(HaveKeyWithValue("extra", true))
+		g.Expect(config).To(HaveKeyWithValue("priority", BeEquivalentTo(70)))
+		g.Expect(config).To(HaveKeyWithValue("syncMode", "OneTime"))
+	})
+
+	t.Run("v1beta1 removal of the deprecated fields removes the config", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := read(g, mcs, legacyVersion, "changed")
+		unstructured.RemoveNestedField(obj.Object, "spec", "serviceSpec", "priority")
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+		_, found, _ := unstructured.NestedMap(read(g, mcs, "v1beta2", "changed").Object, "spec", "serviceSpec", "provider", "config")
+		g.Expect(found).To(BeFalse())
+		g.Expect(folded(g, "v1beta2", "changed")).To(BeFalse())
+	})
+
+	// The fields v1beta1 ignored stay ignored, and sending them again is not an error.
+	t.Run("v1beta1 apply of the fields ignored next to a named provider or a config passes", func(t *testing.T) {
+		g := NewWithT(t)
+		for range 2 {
+			g.Expect(setPriority(g, "named", 50)).To(Succeed())
+			g.Expect(setPriority(g, "configured", 50)).To(Succeed())
+		}
+		g.Expect(serviceSpec(g, mcs, "v1beta2", "named")).To(MatchJSON(`{"provider": {"name": "other"}}`))
+		g.Expect(serviceSpec(g, mcs, "v1beta2", "configured")).To(MatchJSON(`{"provider": {"config": {"priority": 10}}}`))
+		g.Expect(folded(g, "v1beta2", "configured")).To(BeFalse())
 	})
 
 	// A restore or a re-sync of manifests written before the upgrade.
@@ -342,10 +389,15 @@ spec:
 		}
 		g.Expect(configPriority(g, "restored")).To(BeEquivalentTo(50))
 		g.Expect(configPriority(g, "restored-configured")).To(BeEquivalentTo(10))
+
+		// reload never reaches the stored object, so every apply sends it anew
+		obj := read(g, mcs, legacyVersion, "restored")
+		g.Expect(unstructured.SetNestedField(obj.Object, true, "spec", "serviceSpec", "reload")).To(Succeed())
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
 	})
 
 	// The v1beta1 schema defaults the deprecated refs and not the opaque config.
-	t.Run("v1beta1 apply of the refs provider.config holds is accepted", func(t *testing.T) {
+	t.Run("v1beta1 apply of the refs a config of its own holds is accepted", func(t *testing.T) {
 		g := NewWithT(t)
 		refs := []any{map[string]any{"kind": "ConfigMap", "namespace": "ns", "name": "cm"}}
 		spec := map[string]any{"policyRefs": refs, "provider": map[string]any{"config": map[string]any{"policyRefs": refs}}}
@@ -394,21 +446,19 @@ spec:
 			g.Expect(unstructured.SetNestedField(obj.Object, int64(1), "status", "observedGeneration")).To(Succeed())
 			g.Expect(cl.Status().Update(ctx, obj)).To(Succeed())
 
-			g.Expect(priority(legacyVersion, "priority")).NotTo(BeEquivalentTo(50))
-			g.Expect(priority(legacyVersion, "provider", "config", "priority")).To(BeEquivalentTo(50))
+			// v1beta1 keeps reading the field it wrote
+			g.Expect(priority(legacyVersion, "priority")).To(BeEquivalentTo(50))
 			g.Expect(priority("v1beta2", "provider", "config", "priority")).To(BeEquivalentTo(50))
 
-			// Holds without validation ratcheting too: nothing deprecated is left to trip over.
 			obj = read(g, kind, legacyVersion, name)
 			obj.SetLabels(map[string]string{"touched": "true"})
 			g.Expect(cl.Update(ctx, obj)).To(Succeed())
 
-			// The deprecated field no longer reaches the config: a new value for it would be lost.
+			// and a change of it reaches the config
 			obj = read(g, kind, legacyVersion, name)
 			g.Expect(unstructured.SetNestedField(obj.Object, int64(60), "spec", "serviceSpec", "priority")).To(Succeed())
-			err := cl.Update(ctx, obj)
-			g.Expect(apierrors.IsForbidden(err)).To(BeTrue(), "%v", err)
-			g.Expect(err.Error()).To(ContainSubstring("the deprecated field priority is ignored and differs from provider.config"))
+			g.Expect(cl.Update(ctx, obj)).To(Succeed())
+			g.Expect(priority("v1beta2", "provider", "config", "priority")).To(BeEquivalentTo(60))
 		})
 	}
 }

@@ -274,9 +274,9 @@ type ServiceHelmOptions struct {
 // ServiceSpec contains all the spec related to deployment of services.
 //
 // v1beta2 drops the Sveltos-specific fields. Conversion folds the ones a v1beta1 object
-// sets (beyond the CRD defaults) into provider.config, unless it names a provider or
-// has a config: then they are ignored, as they always were. The v1beta1 webhook warns
-// about that on create and rejects an update whose value would be lost.
+// sets (beyond the CRD defaults) into provider.config and marks the object, so that
+// v1beta1 keeps reading and writing them. Next to a provider name or a config of the
+// author's own they are ignored, as they always were; the v1beta1 webhook warns about that.
 type ServiceSpec struct {
 	// +optional
 
