@@ -280,14 +280,14 @@ var _ = Describe("Functional e2e tests", Label("provider:cloud", "provider:docke
 				valuesConfigMap.Data = map[string]string{"values.yaml": pauseTestValues("while-paused")}
 				return kc.CrClient.Update(ctx, valuesConfigMap)
 			}, 1*time.Minute, 10*time.Second).Should(Succeed())
-			updateClusterDeploymentTemplate(ctx, sd, nginxVersions[2])
+			updateClusterDeploymentTemplate(ctx, sd, nginxVersions[1])
 			Eventually(func() error {
 				ss := &kcmv1.ServiceSet{}
 				if err := kc.CrClient.Get(ctx, serviceSetKey, ss); err != nil {
 					return err
 				}
 				for _, svc := range ss.Spec.Services {
-					if svc.Name == nginxServiceName && !strings.HasSuffix(svc.Template, strings.ReplaceAll(nginxVersions[2], ".", "-")) {
+					if svc.Name == nginxServiceName && !strings.HasSuffix(svc.Template, strings.ReplaceAll(nginxVersions[1], ".", "-")) {
 						return fmt.Errorf("ServiceSet %s does not carry the updated template yet: %s", serviceSetKey, svc.Template)
 					}
 				}
