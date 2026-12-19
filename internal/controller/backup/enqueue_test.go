@@ -24,6 +24,7 @@ import (
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/controller/backup"
 )
 
@@ -31,6 +32,9 @@ func enqueueTestScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
 	if err := kcmv1.AddToScheme(s); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	if err := kcmv2.AddToScheme(s); err != nil {
 		t.Fatalf("AddToScheme: %v", err)
 	}
 	return s

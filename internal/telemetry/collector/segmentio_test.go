@@ -38,6 +38,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func Test_SegmentIO_collectChildProperties(t *testing.T) {
@@ -370,9 +371,9 @@ func Test_SegmentIO_Collect(t *testing.T) {
 		cldName := "cld" + strconv.Itoa(i)
 		objs = append(
 			objs,
-			&kcmv1.ClusterDeployment{
+			&kcmv2.ClusterDeployment{
 				Name: cldName, Namespace: ns, UID: types.UID(cldUID),
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Template: clusterTplName,
 				},
 			},
@@ -401,9 +402,9 @@ func Test_SegmentIO_Collect(t *testing.T) {
 
 	// verify
 	reqs.Len(segmentClient.events, 2)
-	clds := make([]*kcmv1.ClusterDeployment, 0, 2) // quick kludge
+	clds := make([]*kcmv2.ClusterDeployment, 0, 2) // quick kludge
 	for _, o := range objs {
-		cld, ok := o.(*kcmv1.ClusterDeployment)
+		cld, ok := o.(*kcmv2.ClusterDeployment)
 		if !ok {
 			continue
 		}
@@ -495,9 +496,9 @@ func Test_SegmentIO_Collect_WithEnrichment(t *testing.T) {
 	}
 	mgmtCRD.SetGroupVersionKind(apiextv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
 
-	cld := &kcmv1.ClusterDeployment{
+	cld := &kcmv2.ClusterDeployment{
 		Name: "cld", Namespace: ns, UID: types.UID(cldUID),
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Template: clusterTplName,
 		},
 	}

@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // InUseProviderParams describes in which regions this provider is currently in use
@@ -57,7 +58,7 @@ func getInUseProvidersWithContracts(ctx context.Context, cl client.Client, pTpl 
 		regions := make(map[string]bool)
 		var providerContracts []string
 		for _, cltpl := range clusterTemplates.Items {
-			clds := new(kcmv1.ClusterDeploymentList)
+			clds := new(kcmv2.ClusterDeploymentList)
 			if err := cl.List(ctx, clds,
 				client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: cltpl.Name},
 				client.InNamespace(cltpl.Namespace),

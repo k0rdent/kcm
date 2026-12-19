@@ -232,6 +232,9 @@
         }
       }
     },
+    "conversionWebhook": {
+      "type": "object"
+    },
     "enableProvidersReload": {
       "description": "Enable automatic reload-triggering patches for CAPI provider Deployments",
       "type": [

@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -113,7 +114,7 @@ func TestClusterAuthenticationDeletionAllowed(t *testing.T) {
 
 	testDeletionAllowedByClusterDeploymentRef(
 		t, clAuth, ClusterAuthenticationDeletionAllowed,
-		kcmv1.ClusterDeploymentAuthenticationIndexKey, kcmv1.ExtractClusterAuthenticationNameFromClusterDeployment,
-		kcmv1.ClusterDeploymentSpec{ClusterAuth: "auth1"},
+		kcmv1.ClusterDeploymentAuthenticationIndexKey, kcmv2.ExtractClusterAuthenticationNameFromClusterDeployment,
+		kcmv2.ClusterDeploymentSpec{ClusterAuth: "auth1"},
 	)
 }

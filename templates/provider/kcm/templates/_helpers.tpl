@@ -53,6 +53,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+Whether the webhook server runs: for admission, or for the conversion alone
+*/}}
+{{- define "kcm.webhook.serverEnabled" -}}
+{{- if or .Values.admissionWebhook.enabled .Values.conversionWebhook.enabled }}true{{- end }}
+{{- end }}
+
+{{/*
 The name of the webhook service
 */}}
 {{- define "kcm.webhook.serviceName" -}}

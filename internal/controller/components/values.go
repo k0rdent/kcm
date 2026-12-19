@@ -78,6 +78,8 @@ func getComponentValues(
 		} else {
 			l.Info("Cert manager is installed, enabling admission webhook")
 			componentValues["admissionWebhook"] = map[string]any{"enabled": true}
+			// apart from the admission one: turning that off must not take the conversion with it
+			componentValues["conversionWebhook"] = map[string]any{"enabled": true}
 		}
 
 		regionalValues, err := getCurrentValuesForKey(currentValues, "regional")

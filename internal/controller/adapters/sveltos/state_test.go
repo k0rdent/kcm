@@ -16,14 +16,18 @@ package sveltos
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	"github.com/stretchr/testify/require"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
+	"github.com/K0rdent/kcm/internal/serviceset"
 )
 
 func Test_servicesStateFromSummary_Helm(t *testing.T) {
@@ -1505,4 +1509,45 @@ func compareStates(t *testing.T, description string, expected, actual []kcmv1.Se
 	}
 
 	require.ElementsMatch(t, expectedProjected, actualProjected, description)
+}
+
+// The tier and conflict handling a ClusterDeployment or MultiClusterService ends on, by the
+// shape of its provider: these are what v1beta1 gave, including the odd one out.
+func Test_profileSpec_providerShapes(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		provider           kcmv1.StateManagementProviderConfig
+		tier               int32
+		continueOnConflict bool
+	}{
+		{
+			name:               "no name, no config",
+			tier:               math.MaxInt32 - 100,
+			continueOnConflict: true,
+		},
+		{
+			name:               "name and an empty config",
+			provider:           kcmv1.StateManagementProviderConfig{Name: "custom", Config: &apiextv1.JSON{Raw: []byte(`{}`)}},
+			tier:               math.MaxInt32 - 100,
+			continueOnConflict: true,
+		},
+		{
+			name:     "name, no config",
+			provider: kcmv1.StateManagementProviderConfig{Name: "custom"},
+			tier:     100,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := serviceset.StateManagementProviderConfigFromServiceSpec(kcmv2.ServiceSpec{Provider: tc.provider})
+
+			spec, err := buildProfileSpec(provider.Config)
+			if err != nil {
+				require.ErrorIs(t, err, errEmptyConfig)
+			}
+			applyProfileSpecDefaults(spec)
+
+			require.Equal(t, tc.tier, spec.Tier)
+			require.Equal(t, tc.continueOnConflict, spec.ContinueOnConflict)
+		})
+	}
 }

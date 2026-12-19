@@ -6,6 +6,10 @@ admissionWebhook:
   port: 9443
   certDir: "/tmp/k8s-webhook-server/serving-certs/"
 
+# Serves the conversion of the APIs with more than one version, on the admission webhook server and with its certificate.
+# Always on with the admission webhook. As with it, the Management controller sets enabled once cert-manager is ready.
+conversionWebhook: {} # @schema type: object
+
 proxy: # @schema description: Proxy settings; type: object
   secretName: "" # @schema description: Name of the Secret with proxy settings data; type: [string, null]
 

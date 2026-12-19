@@ -36,6 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
+	"github.com/K0rdent/kcm/test/util/crds"
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
@@ -74,9 +76,14 @@ var _ = BeforeSuite(func() {
 	ctx, cancel = context.WithCancel(context.TODO()) //nolint:fatcontext // on purpose
 
 	By("bootstrapping test environment")
+	chartCRDs, err := crds.Load(
+		filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
+	)
+	Expect(err).NotTo(HaveOccurred())
+
 	testEnv = &envtest.Environment{
+		CRDs: chartCRDs,
 		CRDDirectoryPaths: []string{
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
 			filepath.Join("..", "..", "..", "bin", "crd"),
 		},
 		ErrorIfCRDPathMissing: true,
@@ -90,20 +97,21 @@ var _ = BeforeSuite(func() {
 			fmt.Sprintf("1.34.1-%s-%s", runtime.GOOS, runtime.GOARCH)),
 	}
 
-	var err error
 	// cfg is defined in this file globally.
 	cfg, err = testEnv.Start()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(cfg).NotTo(BeNil())
 
 	Expect(kcmv1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+	Expect(kcmv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(velerov1.AddToScheme(scheme.Scheme)).To(Succeed())
 
 	cache, err := cache.New(cfg, cache.Options{Scheme: scheme.Scheme})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(cache).NotTo(BeNil())
 
-	err = cache.IndexField(ctx, &kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment)
+	err = cache.IndexField(ctx, &kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment)
 	Expect(err).NotTo(HaveOccurred())
 
 	indexedClient, err = client.New(cfg, client.Options{

@@ -28,7 +28,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -158,7 +158,7 @@ func (l *LocalCollector) Collect(ctx context.Context) error {
 			entry.label(labelClusterID, getK0sClusterID(parentData.partialCapiClusters, clusterKey))
 
 			if dataScope.isMgmt() { // sanity
-				if cld, ok := cluster.(*kcmv1.ClusterDeployment); ok {
+				if cld, ok := cluster.(*kcmv2.ClusterDeployment); ok {
 					entry.inc(bucketTemplate(cld.Spec.Template))
 					entry.label(labelCldID, string(cld.UID))
 				}

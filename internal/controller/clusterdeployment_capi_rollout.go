@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 	pointerutil "github.com/K0rdent/kcm/internal/util/pointer"
 )
@@ -111,7 +112,7 @@ func rolloutMessage(pending []string) string {
 //
 // The reader must not be a cache, which could still hold the objects from before the release. The control
 // plane is read before the Machines: one that reports no rollout has marked every Machine it updates.
-func capiRolloutPending(ctx context.Context, reader client.Reader, mapper apimeta.RESTMapper, cd *kcmv1.ClusterDeployment, cluster *clusterapiv1.Cluster) ([]string, error) {
+func capiRolloutPending(ctx context.Context, reader client.Reader, mapper apimeta.RESTMapper, cd *kcmv2.ClusterDeployment, cluster *clusterapiv1.Cluster) ([]string, error) {
 	pending, err := capiControlPlanePending(ctx, reader, mapper, cluster)
 	if err != nil {
 		return nil, err

@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 var _ = Describe("ClusterIPAM Controller", func() {
@@ -57,12 +58,12 @@ var _ = Describe("ClusterIPAM Controller", func() {
 		}
 	}
 
-	createCluterDeployment := func(resourceName, namespace string) kcmv1.ClusterDeployment {
+	createCluterDeployment := func(resourceName, namespace string) kcmv2.ClusterDeployment {
 		By("Creating a new ClusterDeployment resource")
 
-		return kcmv1.ClusterDeployment{
+		return kcmv2.ClusterDeployment{
 			Name: resourceName, Namespace: namespace,
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Template: "test",
 			},
 		}
@@ -94,7 +95,7 @@ var _ = Describe("ClusterIPAM Controller", func() {
 				Expect(k8sClient.Create(ctx, &resource)).To(Succeed())
 			}
 
-			clusterDeployment := &kcmv1.ClusterDeployment{}
+			clusterDeployment := &kcmv2.ClusterDeployment{}
 			if err := k8sClient.Get(ctx, types.NamespacedName{Name: resourceName, Namespace: namespace.Name}, clusterDeployment); apierrors.IsNotFound(err) {
 				resource := createCluterDeployment(resourceName, namespace.Name)
 				Expect(k8sClient.Create(ctx, &resource)).To(Succeed())

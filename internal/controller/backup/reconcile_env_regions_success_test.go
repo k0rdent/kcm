@@ -148,23 +148,23 @@ package backup
 // 		}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
 
 // 		// Create cluster deployments for management and regional clusters
-// 		mgmtCld := &kcmv1.ClusterDeployment{
+// 		mgmtCld := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{
 // 				Name:      clusterDeployName1,
 // 				Namespace: metav1.NamespaceDefault,
 // 			},
-// 			Spec: kcmv1.ClusterDeploymentSpec{
+// 			Spec: kcmv2.ClusterDeploymentSpec{
 // 				Template: clusterTemplate1,
 // 			},
 // 		}
 // 		Expect(k8sClient.Create(ctx, mgmtCld)).To(Succeed())
 
-// 		region1Cld := &kcmv1.ClusterDeployment{
+// 		region1Cld := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{
 // 				Name:      clusterDeployName2,
 // 				Namespace: metav1.NamespaceDefault,
 // 			},
-// 			Spec: kcmv1.ClusterDeploymentSpec{
+// 			Spec: kcmv2.ClusterDeploymentSpec{
 // 				Template:   clusterTemplate1,
 // 				Credential: cred1,
 // 			},
@@ -177,12 +177,12 @@ package backup
 // 			return region1Cld.Status.Region == region1Name
 // 		}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
 
-// 		region2Cld := &kcmv1.ClusterDeployment{
+// 		region2Cld := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{
 // 				Name:      clusterDeployName3,
 // 				Namespace: metav1.NamespaceDefault,
 // 			},
-// 			Spec: kcmv1.ClusterDeploymentSpec{
+// 			Spec: kcmv2.ClusterDeploymentSpec{
 // 				Template:   clusterTemplate2,
 // 				Credential: cred2,
 // 			},
@@ -224,17 +224,17 @@ package backup
 // 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, template2))).To(Succeed())
 
 // 		// Delete cluster deployments
-// 		mgmtCluster := &kcmv1.ClusterDeployment{
+// 		mgmtCluster := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{Name: clusterDeployName1, Namespace: metav1.NamespaceDefault},
 // 		}
 // 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, mgmtCluster))).To(Succeed())
 
-// 		region1Cluster := &kcmv1.ClusterDeployment{
+// 		region1Cluster := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{Name: clusterDeployName2, Namespace: metav1.NamespaceDefault},
 // 		}
 // 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, region1Cluster))).To(Succeed())
 
-// 		region2Cluster := &kcmv1.ClusterDeployment{
+// 		region2Cluster := &kcmv2.ClusterDeployment{
 // 			ObjectMeta: metav1.ObjectMeta{Name: clusterDeployName3, Namespace: metav1.NamespaceDefault},
 // 		}
 // 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, region2Cluster))).To(Succeed())

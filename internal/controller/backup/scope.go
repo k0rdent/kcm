@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	schemeutil "github.com/K0rdent/kcm/internal/util/scheme"
 )
@@ -40,7 +41,7 @@ type (
 		clusterTemplates   map[string]*kcmv1.ClusterTemplate
 		regionClients      map[string]loadedClient
 		mgmtBackup         *kcmv1.ManagementBackup
-		clusterDeployments []*kcmv1.ClusterDeployment
+		clusterDeployments []*kcmv2.ClusterDeployment
 	}
 
 	// loadedClient holds the Client instance and an indicator whether the client
@@ -61,10 +62,10 @@ func getScope(ctx context.Context, mgmtCl client.Client, systemNamespace string,
 		return nil, fmt.Errorf("failed to list ClusterTemplates: %w", err)
 	}
 
-	var clusterDeployments []*kcmv1.ClusterDeployment
+	var clusterDeployments []*kcmv2.ClusterDeployment
 	// collect either all of the deployments, or only those that are being used
 	if len(clusterTemplates.Items) == 0 {
-		cldeploys := new(kcmv1.ClusterDeploymentList)
+		cldeploys := new(kcmv2.ClusterDeploymentList)
 		if err := mgmtCl.List(ctx, cldeploys); err != nil {
 			return nil, fmt.Errorf("failed to list ClusterDeployments: %w", err)
 		}
@@ -74,7 +75,7 @@ func getScope(ctx context.Context, mgmtCl client.Client, systemNamespace string,
 		}
 	} else {
 		for _, cltpl := range clusterTemplates.Items {
-			cldeploys := new(kcmv1.ClusterDeploymentList)
+			cldeploys := new(kcmv2.ClusterDeploymentList)
 			if err := mgmtCl.List(ctx, cldeploys, client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: cltpl.Name}); err != nil {
 				return nil, fmt.Errorf("failed to list ClusterDeployments used by the ClusterTemplate %s: %w", client.ObjectKeyFromObject(&cltpl), err)
 			}

@@ -35,6 +35,7 @@ import (
 	ipamv1 "sigs.k8s.io/cluster-api/api/ipam/v1beta2"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func MustGetManagementScheme() *runtime.Scheme {
@@ -53,6 +54,7 @@ func getManagementScheme() (*runtime.Scheme, error) {
 
 	for _, f := range []func(*runtime.Scheme) error{
 		kcmv1.AddToScheme,
+		kcmv2.AddToScheme,
 		sourcev1.AddToScheme,
 		helmcontrollerv2.AddToScheme,
 	} {

@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 var _ capiconditions.MergeStrategy = (*clusterConditionCustomMergeStrategy)(nil)
@@ -58,7 +59,7 @@ func getCAPIConditionsSummaryOptions(conditionTypes capiconditions.ForConditionT
 	}
 }
 
-func GetCAPIClusterSummaryCondition(cd *kcmv1.ClusterDeployment, cluster *clusterapiv1.Cluster) (*metav1.Condition, error) {
+func GetCAPIClusterSummaryCondition(cd *kcmv2.ClusterDeployment, cluster *clusterapiv1.Cluster) (*metav1.Condition, error) {
 	var (
 		capiConditionTypes             capiconditions.ForConditionTypes
 		negativePolarityConditionTypes capiconditions.NegativePolarityConditionTypes

@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 const (
@@ -247,16 +248,16 @@ var _ = Describe("Region controller", Ordered, func() {
 
 				if t.clusterDeploymentRef != nil {
 					By("Ensuring the ClusterDeployment object exists")
-					cld := &kcmv1.ClusterDeployment{}
+					cld := &kcmv2.ClusterDeployment{}
 					err := mgmtClient.Get(ctx, types.NamespacedName{
 						Namespace: t.clusterDeploymentRef.Namespace,
 						Name:      t.clusterDeploymentRef.Name,
 					}, cld)
 					if apierrors.IsNotFound(err) {
-						cld = &kcmv1.ClusterDeployment{
+						cld = &kcmv2.ClusterDeployment{
 							Namespace: t.clusterDeploymentRef.Namespace,
 							Name:      t.clusterDeploymentRef.Name,
-							Spec: kcmv1.ClusterDeploymentSpec{
+							Spec: kcmv2.ClusterDeploymentSpec{
 								Template: "test-template",
 							},
 						}
