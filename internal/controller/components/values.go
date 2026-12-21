@@ -339,7 +339,10 @@ func currentConversionWebhook(ctx context.Context, cl client.Client, key client.
 	if hr.Spec.Values == nil || json.Unmarshal(hr.Spec.Values.Raw, &values) != nil {
 		return nil
 	}
-	conversion, _ := values["conversionWebhook"].(map[string]any)
+	conversion, ok := values["conversionWebhook"].(map[string]any)
+	if !ok {
+		return nil
+	}
 	if enabled, ok := conversion["enabled"].(bool); ok {
 		return &enabled
 	}
