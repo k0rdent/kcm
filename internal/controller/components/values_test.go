@@ -20,9 +20,13 @@ import (
 	"os"
 	"testing"
 
+	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chartutil"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
@@ -277,9 +281,16 @@ func Test_getComponentValues_CoreKCMWebhooks(t *testing.T) {
 	for name, tc := range map[string]struct {
 		config                        string
 		certManagerInstalled          bool
+		conversion                    *bool
 		wantAdmission, wantConversion any
 	}{
-		"cert-manager is not ready: neither": {config: `{}`, wantConversion: disabled},
+		"cert-manager is not ready, nothing to keep: neither": {config: `{}`},
+		"cert-manager is not ready on an installation: the conversion is off": {
+			config: `{}`, conversion: new(false), wantConversion: disabled,
+		},
+		"cert-manager check fails later: the conversion stays": {
+			config: `{}`, conversion: new(true), wantConversion: enabled,
+		},
 		"cert-manager is ready: both": {
 			config: `{}`, certManagerInstalled: true,
 			wantAdmission: enabled, wantConversion: enabled,
@@ -294,7 +305,7 @@ func Test_getComponentValues_CoreKCMWebhooks(t *testing.T) {
 				t.Context(),
 				kcmv1.CoreKCMName,
 				&apiextv1.JSON{Raw: []byte(tc.config)},
-				ReconcileComponentsOpts{CertManagerInstalled: tc.certManagerInstalled},
+				ReconcileComponentsOpts{CertManagerInstalled: tc.certManagerInstalled, conversionWebhook: tc.conversion},
 			)
 			require.NoError(t, err)
 
@@ -939,6 +950,35 @@ func Test_getComponentValues_GlobalValues(t *testing.T) {
 				return
 			}
 			require.Equal(t, tt.wantGlobal, global)
+		})
+	}
+}
+
+func Test_currentConversionWebhook(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, helmcontrollerv2.AddToScheme(scheme))
+	key := client.ObjectKey{Namespace: "kcm-system", Name: "kcm"}
+
+	for name, tc := range map[string]struct {
+		values *string
+		want   *bool
+	}{
+		"no HelmRelease: off":                 {want: new(false)},
+		"enabled before: stays on":            {values: new(`{"enableProvidersReload":true,"conversionWebhook":{"enabled":true}}`), want: new(true)},
+		"turned off before: stays off":        {values: new(`{"conversionWebhook":{"enabled":false}}`), want: new(false)},
+		"a release without the value: unset":  {values: new(`{"admissionWebhook":{"enabled":false}}`)},
+		"a release without any values: unset": {values: new(``)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			builder := fake.NewClientBuilder().WithScheme(scheme)
+			if tc.values != nil {
+				hr := &helmcontrollerv2.HelmRelease{Namespace: key.Namespace, Name: key.Name}
+				if *tc.values != "" {
+					hr.Spec.Values = &apiextv1.JSON{Raw: []byte(*tc.values)}
+				}
+				builder = builder.WithObjects(hr)
+			}
+			require.Equal(t, tc.want, currentConversionWebhook(t.Context(), builder.Build(), key))
 		})
 	}
 }

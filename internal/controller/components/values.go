@@ -22,10 +22,13 @@ import (
 	"os"
 	"strconv"
 
+	helmcontrollerv2 "github.com/fluxcd/helm-controller/api/v2"
 	"helm.sh/helm/v3/pkg/chartutil"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 	"github.com/K0rdent/kcm/internal/certmanager"
@@ -80,8 +83,9 @@ func getComponentValues(
 			componentValues["admissionWebhook"] = map[string]any{"enabled": true}
 		}
 		// Apart from the admission one: turning that off must not take the conversion with it.
-		// Always set: unset, the chart turns it on as soon as the cert-manager API exists.
-		componentValues["conversionWebhook"] = map[string]any{"enabled": opts.CertManagerInstalled}
+		if conversion := conversionWebhookEnabled(opts); conversion != nil {
+			componentValues["conversionWebhook"] = map[string]any{"enabled": *conversion}
+		}
 
 		regionalValues, err := getCurrentValuesForKey(currentValues, "regional")
 		if err != nil {
@@ -307,6 +311,39 @@ func getEnableProvidersReloadConfig() (enabled, set bool) {
 	val, _ := strconv.ParseBool(raw)
 
 	return val, true
+}
+
+func conversionWebhookEnabled(opts ReconcileComponentsOpts) *bool {
+	if opts.CertManagerInstalled {
+		return new(true)
+	}
+	return opts.conversionWebhook
+}
+
+// currentConversionWebhook tells what to do with the conversion webhook of KCM while
+// cert-manager cannot be verified. A failed check must not turn a served conversion off:
+// the manager does not start without it once a stored object needs converting.
+//   - no HelmRelease yet: an installation, the webhook stays off until cert-manager is ready
+//   - the HelmRelease sets the value: keep it
+//   - it does not, as after an upgrade from a release without the value: leave it to the chart
+func currentConversionWebhook(ctx context.Context, cl client.Client, key client.ObjectKey) *bool {
+	hr := new(helmcontrollerv2.HelmRelease)
+	if err := cl.Get(ctx, key, hr); err != nil {
+		if apierrors.IsNotFound(err) {
+			return new(false)
+		}
+		return nil
+	}
+
+	var values map[string]any
+	if hr.Spec.Values == nil || json.Unmarshal(hr.Spec.Values.Raw, &values) != nil {
+		return nil
+	}
+	conversion, _ := values["conversionWebhook"].(map[string]any)
+	if enabled, ok := conversion["enabled"].(bool); ok {
+		return &enabled
+	}
+	return nil
 }
 
 func certManagerInstalled(ctx context.Context, restConfig *rest.Config, namespace string) error {
