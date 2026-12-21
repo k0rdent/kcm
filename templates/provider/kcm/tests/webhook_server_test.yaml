@@ -106,3 +106,12 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --enable-conversion-webhook=false
         template: templates/deployment.yaml
+
+  - it: "values reused from a release without the conversion value -> rendered as with it unset"
+    set:
+      conversionWebhook: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=false
+        template: templates/deployment.yaml

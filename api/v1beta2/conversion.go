@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
@@ -162,7 +163,7 @@ func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec, annotations map[string]string
 			return ServiceSpec{}, false, fmt.Errorf("failed to marshal the deprecated serviceSpec field %s into provider config: %w", key, err)
 		}
 		// v1beta1 serves a marked config without the keys of the fields
-		if _, own := cfg[key]; !own {
+		if !hasKeyFold(cfg, key) {
 			cfg[key] = raw
 		}
 	}
@@ -254,6 +255,17 @@ func ServiceSpecToV1beta1(src ServiceSpec, annotations map[string]string) kcmv1.
 		dst.Provider.Config = &apiextv1.JSON{Raw: raw}
 	}
 	return dst
+}
+
+// hasKeyFold tells whether the object has the key in any case: that is how the
+// provider decodes its config, and of two such keys it would take either.
+func hasKeyFold(object map[string]json.RawMessage, key string) bool {
+	for k := range object {
+		if strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeObject tells whether raw is a JSON object, and returns its keys.

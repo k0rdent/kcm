@@ -283,6 +283,11 @@ func TestServiceSpecRoundTrip(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, marked)
 		require.JSONEq(t, `{"priority":60,"stopOnConflict":true}`, string(got.Provider.Config.Raw))
+
+		// the provider reads the keys of its config in any case
+		got, _, err = ServiceSpecFromV1beta1(kcmv1.ServiceSpec{Provider: config(`{"Priority":60}`), Priority: 50}, folded)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"Priority":60}`, string(got.Provider.Config.Raw))
 	})
 
 	t.Run("a CRD default in the config goes back into the field", func(t *testing.T) {

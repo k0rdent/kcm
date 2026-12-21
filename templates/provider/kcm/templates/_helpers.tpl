@@ -59,7 +59,8 @@ gets the conversion wherever cert-manager is installed: the new controller canno
 start without it once a stored object needs converting, and so cannot set it either.
 */}}
 {{- define "kcm.webhook.serverEnabled" -}}
-{{- $conversion := .Values.conversionWebhook.enabled -}}
+{{- /* an upgrade that reuses the values of a release from before this value has no such map */ -}}
+{{- $conversion := (.Values.conversionWebhook | default dict).enabled -}}
 {{- if kindIs "invalid" $conversion -}}
 {{- $conversion = .Capabilities.APIVersions.Has "cert-manager.io/v1" -}}
 {{- end -}}
