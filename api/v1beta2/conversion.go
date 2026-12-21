@@ -133,7 +133,8 @@ func ConvertMultiClusterServiceToV1beta1(src *MultiClusterService, dst *kcmv1.Mu
 // them, everywhere else they were ignored, and so they are dropped here.
 //
 // The annotations of the object tell whether the config of src was made here before
-// (see [ProviderConfigFromDeprecatedFieldsAnnotation]): the fields then go on top of it.
+// (see [ProviderConfigFromDeprecatedFieldsAnnotation]): the fields then go next to it.
+// A key the config holds is the author's own and wins over the field, as it always did.
 // The result tells whether the config of the converted spec is of that kind.
 func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec, annotations map[string]string) (ServiceSpec, bool, error) {
 	folded := isFolded(annotations)
@@ -160,7 +161,10 @@ func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec, annotations map[string]string
 		if err != nil {
 			return ServiceSpec{}, false, fmt.Errorf("failed to marshal the deprecated serviceSpec field %s into provider config: %w", key, err)
 		}
-		cfg[key] = raw
+		// v1beta1 serves a marked config without the keys of the fields
+		if _, own := cfg[key]; !own {
+			cfg[key] = raw
+		}
 	}
 	if len(cfg) == 0 {
 		dst.Provider.Config = nil
@@ -177,8 +181,8 @@ func ServiceSpecFromV1beta1(src kcmv1.ServiceSpec, annotations map[string]string
 // ServiceSpecToV1beta1 converts a v1beta2 ServiceSpec. For an object annotated with
 // [ProviderConfigFromDeprecatedFieldsAnnotation] the keys of provider.config go back
 // into the deprecated fields they came from, so that v1beta1 reads what it wrote.
-// A key stays in the config when its value would not come back the same: one the
-// field cannot hold, or a CRD default, which is never folded.
+// A key stays in the config when the field cannot hold its value. A CRD default goes
+// back as well, although it is never folded: it means the same as no value.
 //
 //nolint:staticcheck // SA1019: the deprecated fields are exactly what is being converted.
 func ServiceSpecToV1beta1(src ServiceSpec, annotations map[string]string) kcmv1.ServiceSpec {
@@ -208,6 +212,13 @@ func ServiceSpecToV1beta1(src ServiceSpec, annotations map[string]string) kcmv1.
 			continue
 		}
 		back, ok := LegacyProviderConfig(field)[key]
+		switch {
+		case ok:
+		case key == "priority" && field.Priority == legacyDefaultPriority:
+			back, ok = field.Priority, true
+		case key == "syncMode" && field.SyncMode == legacyDefaultSyncMode:
+			back, ok = field.SyncMode, true
+		}
 		if !ok || !sameJSON(back, raw) {
 			continue
 		}

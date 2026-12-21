@@ -242,11 +242,6 @@ func TestServiceSpecRoundTrip(t *testing.T) {
 			annotations: folded,
 			want:        kcmv1.ServiceSpec{Provider: config(`{"priority":"high"}`), StopOnConflict: true},
 		},
-		"a CRD default stays in the config": {
-			hub:         ServiceSpec{Provider: config(`{"priority":100,"syncMode":"Continuous"}`)},
-			annotations: folded,
-			want:        kcmv1.ServiceSpec{Provider: config(`{"priority":100,"syncMode":"Continuous"}`)},
-		},
 		"refs with keys the field does not know stay in the config": {
 			hub:         ServiceSpec{Provider: config(`{"policyRefs":[{"kind":"ConfigMap","namespace":"ns","name":"cm","future":true}]}`)},
 			annotations: folded,
@@ -279,6 +274,28 @@ func TestServiceSpecRoundTrip(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, folded)
 		require.JSONEq(t, `{"extra":true,"priority":60,"stopOnConflict":true}`, string(got.Provider.Config.Raw))
+	})
+
+	t.Run("a key set in the config through v1beta1 wins over the field", func(t *testing.T) {
+		got, marked, err := ServiceSpecFromV1beta1(kcmv1.ServiceSpec{
+			Provider: config(`{"priority":60}`), Priority: 50, StopOnConflict: true,
+		}, folded)
+		require.NoError(t, err)
+		require.True(t, marked)
+		require.JSONEq(t, `{"priority":60,"stopOnConflict":true}`, string(got.Provider.Config.Raw))
+	})
+
+	t.Run("a CRD default in the config goes back into the field", func(t *testing.T) {
+		got := ServiceSpecToV1beta1(ServiceSpec{Provider: config(`{"priority":100,"syncMode":"Continuous","extra":1}`)}, folded)
+		require.EqualValues(t, 100, got.Priority)
+		require.Equal(t, "Continuous", got.SyncMode)
+		require.JSONEq(t, `{"extra":1}`, string(got.Provider.Config.Raw))
+
+		// so that a change of the field is not taken for a key of the author's own
+		got.Priority = 60
+		hub, _, err := ServiceSpecFromV1beta1(got, folded)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"priority":60,"extra":1}`, string(hub.Provider.Config.Raw))
 	})
 
 	t.Run("the fields taken back leave no config and no mark", func(t *testing.T) {

@@ -351,6 +351,17 @@ spec:
 		g.Expect(config).To(HaveKeyWithValue("syncMode", "OneTime"))
 	})
 
+	// A manifest on its way to provider.config, with the deprecated field still in it.
+	t.Run("a key set in provider.config through v1beta1 wins over the deprecated field", func(t *testing.T) {
+		g := NewWithT(t)
+		obj := read(g, mcs, legacyVersion, "folded")
+		g.Expect(unstructured.SetNestedField(obj.Object, int64(80), "spec", "serviceSpec", "provider", "config", "priority")).To(Succeed())
+		g.Expect(cl.Update(ctx, obj)).To(Succeed())
+
+		g.Expect(configPriority(g, "folded")).To(BeEquivalentTo(80))
+		g.Expect(legacyPriority(g, "folded")).To(BeEquivalentTo(80))
+	})
+
 	t.Run("v1beta1 removal of the deprecated fields removes the config", func(t *testing.T) {
 		g := NewWithT(t)
 		obj := read(g, mcs, legacyVersion, "changed")
