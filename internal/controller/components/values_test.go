@@ -279,7 +279,7 @@ func Test_getComponentValues_CoreKCMWebhooks(t *testing.T) {
 		certManagerInstalled          bool
 		wantAdmission, wantConversion any
 	}{
-		"cert-manager is not ready: neither": {config: `{}`},
+		"cert-manager is not ready: neither": {config: `{}`, wantConversion: disabled},
 		"cert-manager is ready: both": {
 			config: `{}`, certManagerInstalled: true,
 			wantAdmission: enabled, wantConversion: enabled,

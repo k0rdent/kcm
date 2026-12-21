@@ -78,9 +78,10 @@ func getComponentValues(
 		} else {
 			l.Info("Cert manager is installed, enabling admission webhook")
 			componentValues["admissionWebhook"] = map[string]any{"enabled": true}
-			// apart from the admission one: turning that off must not take the conversion with it
-			componentValues["conversionWebhook"] = map[string]any{"enabled": true}
 		}
+		// Apart from the admission one: turning that off must not take the conversion with it.
+		// Always set: unset, the chart turns it on as soon as the cert-manager API exists.
+		componentValues["conversionWebhook"] = map[string]any{"enabled": opts.CertManagerInstalled}
 
 		regionalValues, err := getCurrentValuesForKey(currentValues, "regional")
 		if err != nil {
