@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -125,7 +126,7 @@ func (s *k0smotronControlPlaneSpec) referencedNames() (secrets, configMaps []str
 // nil object when cd has no CAPI Cluster, the Cluster's control plane is not a
 // K0smotronControlPlane, or k0smotron v1beta2 is not served. requeue reports a Cluster naming a
 // K0smotronControlPlane that does not exist yet.
-func getK0smotronControlPlane(ctx context.Context, cl client.Client, cd *kcmv1.ClusterDeployment) (_ *unstructured.Unstructured, _ *k0smotronControlPlaneSpec, requeue bool, _ error) {
+func getK0smotronControlPlane(ctx context.Context, cl client.Client, cd *kcmv2.ClusterDeployment) (_ *unstructured.Unstructured, _ *k0smotronControlPlaneSpec, requeue bool, _ error) {
 	cluster := new(clusterapiv1.Cluster)
 	if err := cl.Get(ctx, client.ObjectKeyFromObject(cd), cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -234,7 +235,7 @@ func (r *ClusterDeploymentReconciler) syncRemoteHostObjects(ctx context.Context,
 }
 
 // reportRemoteCopy emits the event for one copy's outcome and returns the error to propagate.
-func (r *ClusterDeploymentReconciler) reportRemoteCopy(cd *kcmv1.ClusterDeployment, kind, namespace, name string, op controllerutil.OperationResult, err error) error {
+func (r *ClusterDeploymentReconciler) reportRemoteCopy(cd *kcmv2.ClusterDeployment, kind, namespace, name string, op controllerutil.OperationResult, err error) error {
 	switch {
 	case errors.Is(err, errRemoteHostObjectNotManaged):
 		r.warnf(cd, "RemoteHostObjectConflict", "%s %s/%s already exists on the remote host cluster and is not managed by KCM, leaving it unchanged", kind, namespace, name)

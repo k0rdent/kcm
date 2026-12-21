@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 type ComponentsManager interface {
@@ -187,7 +188,7 @@ func ManagementDeletionAllowed(ctx context.Context, mgmtClient client.Client) er
 	if len(regions.Items) > 0 {
 		return errors.New("the Management object can't be removed if Region objects still exist")
 	}
-	clusterDeployments := new(kcmv1.ClusterDeploymentList)
+	clusterDeployments := new(kcmv2.ClusterDeploymentList)
 	if err := mgmtClient.List(ctx, clusterDeployments, client.Limit(1)); err != nil {
 		return fmt.Errorf("failed to list ClusterDeployments: %w", err)
 	}

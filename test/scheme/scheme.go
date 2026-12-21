@@ -28,6 +28,7 @@ import (
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 var (
@@ -38,6 +39,7 @@ var (
 		clientgoscheme.AddToScheme,
 		clusterapiv1.AddToScheme,
 		kcmv1.AddToScheme,
+		kcmv2.AddToScheme,
 		sourcev1.AddToScheme,
 		helmcontrollerv2.AddToScheme,
 		addoncontrollerv1beta1.AddToScheme,

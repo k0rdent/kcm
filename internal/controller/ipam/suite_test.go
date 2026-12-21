@@ -44,6 +44,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
+	"github.com/K0rdent/kcm/test/util/crds"
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
@@ -76,10 +78,15 @@ var _ = BeforeSuite(func() {
 	By("bootstrapping test environment")
 
 	ctx, cancel = context.WithCancel(context.TODO()) //nolint:fatcontext // on purpose
+	chartCRDs, err := crds.Load(
+		filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
+		filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
+	)
+	Expect(err).NotTo(HaveOccurred())
+
 	testEnv = &envtest.Environment{
+		CRDs: chartCRDs,
 		CRDDirectoryPaths: []string{
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
 			filepath.Join("..", "..", "..", "bin", "crd"),
 		},
 		ErrorIfCRDPathMissing: true,
@@ -99,6 +106,8 @@ var _ = BeforeSuite(func() {
 	Expect(cfg).NotTo(BeNil())
 
 	Expect(kcmv1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+	Expect(kcmv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(sourcev1.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(helmcontrollerv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(addoncontrollerv1beta1.AddToScheme(scheme.Scheme)).To(Succeed())
@@ -132,7 +141,7 @@ var _ = BeforeSuite(func() {
 	mgrClient = mgr.GetClient()
 	Expect(mgrClient).NotTo(BeNil())
 
-	err = kcmv1.SetupIndexers(ctx, mgr)
+	err = kcmv2.SetupIndexers(ctx, mgr)
 	Expect(err).NotTo(HaveOccurred())
 
 	go func() {

@@ -322,7 +322,7 @@ type RBACPolicyGrantState string
 const RBACPolicyGrantedState RBACPolicyGrantState = "Granted"
 
 // +kubebuilder:object:root=true
-// +kubebuilder:storageversion
+// +kubebuilder:deprecatedversion:warning="k0rdent.mirantis.com/v1beta1 ClusterDeployment is deprecated, use k0rdent.mirantis.com/v1beta2"
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=clusterd;cld
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=`.status.conditions[?(@.type=="Ready")].status`,description="Shows readiness of the ClusterDeployment",priority=0

@@ -272,6 +272,11 @@ type ServiceHelmOptions struct {
 // +kubebuilder:validation:MinProperties=0
 
 // ServiceSpec contains all the spec related to deployment of services.
+//
+// v1beta2 drops the Sveltos-specific fields. Conversion folds the ones a v1beta1 object
+// sets (beyond the CRD defaults) into provider.config and marks the object, so that
+// v1beta1 keeps reading and writing them. Next to a provider name or a config of the
+// author's own they are ignored, as they always were; the v1beta1 webhook warns about that.
 type ServiceSpec struct {
 	// +optional
 
@@ -556,7 +561,7 @@ type UpgradePath struct {
 }
 
 // +kubebuilder:object:root=true
-// +kubebuilder:storageversion
+// +kubebuilder:deprecatedversion:warning="k0rdent.mirantis.com/v1beta1 MultiClusterService is deprecated, use k0rdent.mirantis.com/v1beta2"
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=mcs
 // +kubebuilder:printcolumn:name="Clusters",type="string",JSONPath=`.status.conditions[?(@.type=="ClusterInReadyState")].message`,description="Number of ready out of total selected clusters",priority=0

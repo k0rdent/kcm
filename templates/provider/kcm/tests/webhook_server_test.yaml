@@ -1,0 +1,117 @@
+suite: Webhook server rendering
+templates:
+  - templates/deployment.yaml
+  - templates/certificate.yaml
+  - templates/issuer.yaml
+  - templates/service.yaml
+  - templates/webhooks.yaml
+
+tests:
+  - it: "plain install -> no webhook server"
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/certificate.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/webhooks.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=false
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.volumes
+        template: templates/deployment.yaml
+
+  - it: "conversion without admission -> the server and its certificate, no admission configurations"
+    set:
+      admissionWebhook.enabled: false
+      conversionWebhook.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/certificate.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/issuer.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/webhooks.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-webhook=false
+        template: templates/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=true
+        template: templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: cert
+        template: templates/deployment.yaml
+
+  - it: "admission alone -> the conversion comes with it"
+    set:
+      admissionWebhook.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/certificate.yaml
+      - hasDocuments:
+          count: 2
+        template: templates/webhooks.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=true
+        template: templates/deployment.yaml
+
+  - it: "upgrade from a release that does not set the conversion, cert-manager installed -> the conversion is served"
+    capabilities:
+      apiVersions:
+        - cert-manager.io/v1
+    set:
+      admissionWebhook.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/certificate.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/webhooks.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=true
+        template: templates/deployment.yaml
+
+  - it: "cert-manager installed but not ready yet -> the controller keeps the conversion off"
+    capabilities:
+      apiVersions:
+        - cert-manager.io/v1
+    set:
+      conversionWebhook.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/certificate.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=false
+        template: templates/deployment.yaml
+
+  - it: "values reused from a release without the conversion value -> rendered as with it unset"
+    set:
+      conversionWebhook: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --enable-conversion-webhook=false
+        template: templates/deployment.yaml

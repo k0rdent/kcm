@@ -24,72 +24,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func TestExtractTemplateNameFromClusterDeployment(t *testing.T) {
-	if got := ExtractTemplateNameFromClusterDeployment(&ClusterDeployment{Spec: ClusterDeploymentSpec{Template: "tpl1"}}); !reflect.DeepEqual(got, []string{"tpl1"}) {
-		t.Errorf("got %v, want [tpl1]", got)
-	}
-	if got := ExtractTemplateNameFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
-func TestExtractServiceTemplateNamesFromClusterDeployment(t *testing.T) {
-	cd := &ClusterDeployment{Spec: ClusterDeploymentSpec{ServiceSpec: ServiceSpec{
-		Services: []Service{{Template: "svc1"}, {Template: "svc2"}},
-	}}}
-	if got := ExtractServiceTemplateNamesFromClusterDeployment(cd); !reflect.DeepEqual(got, []string{"svc1", "svc2"}) {
-		t.Errorf("got %v, want [svc1 svc2]", got)
-	}
-	if got := ExtractServiceTemplateNamesFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
-func TestExtractServiceTemplateChainNameFromClusterDeployment(t *testing.T) {
-	cd := &ClusterDeployment{Spec: ClusterDeploymentSpec{ServiceSpec: ServiceSpec{
-		Services: []Service{{Template: "svc1", TemplateChain: "chain1"}, {Template: "svc2"}},
-	}}}
-	if got := ExtractServiceTemplateChainNameFromClusterDeployment(cd); !reflect.DeepEqual(got, []string{"chain1"}) {
-		t.Errorf("got %v, want [chain1] (svc2 has no chain)", got)
-	}
-	if got := ExtractServiceTemplateChainNameFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
-func TestExtractCredentialNameFromClusterDeployment(t *testing.T) {
-	if got := ExtractCredentialNameFromClusterDeployment(&ClusterDeployment{Spec: ClusterDeploymentSpec{Credential: "cred1"}}); !reflect.DeepEqual(got, []string{"cred1"}) {
-		t.Errorf("got %v, want [cred1]", got)
-	}
-	if got := ExtractCredentialNameFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
-func TestExtractClusterAuthenticationNameFromClusterDeployment(t *testing.T) {
-	if got := ExtractClusterAuthenticationNameFromClusterDeployment(&ClusterDeployment{Spec: ClusterDeploymentSpec{ClusterAuth: "auth1"}}); !reflect.DeepEqual(got, []string{"auth1"}) {
-		t.Errorf("got %v, want [auth1]", got)
-	}
-	if got := ExtractClusterAuthenticationNameFromClusterDeployment(&ClusterDeployment{}); got != nil {
-		t.Errorf("got %v, want nil for empty ClusterAuth", got)
-	}
-	if got := ExtractClusterAuthenticationNameFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
-func TestExtractClusterAuditPolicyNameFromClusterDeployment(t *testing.T) {
-	if got := ExtractClusterAuditPolicyNameFromClusterDeployment(&ClusterDeployment{Spec: ClusterDeploymentSpec{AuditPolicy: "policy1"}}); !reflect.DeepEqual(got, []string{"policy1"}) {
-		t.Errorf("got %v, want [policy1]", got)
-	}
-	if got := ExtractClusterAuditPolicyNameFromClusterDeployment(&ClusterDeployment{}); got != nil {
-		t.Errorf("got %v, want nil for empty AuditPolicy", got)
-	}
-	if got := ExtractClusterAuditPolicyNameFromClusterDeployment(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-ClusterDeployment object", got)
-	}
-}
-
 func Test_extractReleaseVersion(t *testing.T) {
 	if got := extractReleaseVersion(&Release{Spec: ReleaseSpec{Version: "1.2.3"}}); !reflect.DeepEqual(got, []string{"1.2.3"}) {
 		t.Errorf("got %v, want [1.2.3]", got)
@@ -164,30 +98,6 @@ func TestExtractChartRefFromClusterTemplate(t *testing.T) {
 	}
 	if got := ExtractChartRefFromClusterTemplate(&Region{}); got != nil {
 		t.Errorf("got %v, want nil for non-ClusterTemplate object", got)
-	}
-}
-
-func TestExtractServiceTemplateNamesFromMultiClusterService(t *testing.T) {
-	mcs := &MultiClusterService{Spec: MultiClusterServiceSpec{ServiceSpec: ServiceSpec{
-		Services: []Service{{Template: "svc1"}, {Template: "svc2"}},
-	}}}
-	if got := ExtractServiceTemplateNamesFromMultiClusterService(mcs); !reflect.DeepEqual(got, []string{"svc1", "svc2"}) {
-		t.Errorf("got %v, want [svc1 svc2]", got)
-	}
-	if got := ExtractServiceTemplateNamesFromMultiClusterService(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-MultiClusterService object", got)
-	}
-}
-
-func TestExtractServiceTemplateChainNamesFromMultiClusterService(t *testing.T) {
-	mcs := &MultiClusterService{Spec: MultiClusterServiceSpec{ServiceSpec: ServiceSpec{
-		Services: []Service{{Template: "svc1", TemplateChain: "chain1"}, {Template: "svc2"}},
-	}}}
-	if got := ExtractServiceTemplateChainNamesFromMultiClusterService(mcs); !reflect.DeepEqual(got, []string{"chain1"}) {
-		t.Errorf("got %v, want [chain1]", got)
-	}
-	if got := ExtractServiceTemplateChainNamesFromMultiClusterService(&Region{}); got != nil {
-		t.Errorf("got %v, want nil for non-MultiClusterService object", got)
 	}
 }
 

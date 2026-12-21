@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -49,8 +50,8 @@ func Test_syncRemoteHostObjects(t *testing.T) {
 		rootOwnerName = cdName + k0smotronExternalOwnerSuffix
 	)
 
-	cd := func() *kcmv1.ClusterDeployment {
-		return &kcmv1.ClusterDeployment{Name: cdName, Namespace: namespace}
+	cd := func() *kcmv2.ClusterDeployment {
+		return &kcmv2.ClusterDeployment{Name: cdName, Namespace: namespace}
 	}
 
 	capiCluster := func(group, kind string) *clusterapiv1.Cluster {

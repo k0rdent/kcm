@@ -53,6 +53,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+Whether the webhook server runs: for admission, or for the conversion alone.
+An upgrade from a release whose controller does not set conversionWebhook.enabled
+gets the conversion wherever cert-manager is installed: the new controller cannot
+start without it once a stored object needs converting, and so cannot set it either.
+*/}}
+{{- define "kcm.webhook.serverEnabled" -}}
+{{- /* an upgrade that reuses the values of a release from before this value has no such map */ -}}
+{{- $conversion := (.Values.conversionWebhook | default dict).enabled -}}
+{{- if kindIs "invalid" $conversion -}}
+{{- $conversion = .Capabilities.APIVersions.Has "cert-manager.io/v1" -}}
+{{- end -}}
+{{- if or .Values.admissionWebhook.enabled $conversion }}true{{- end }}
+{{- end }}
+
+{{/*
 The name of the webhook service
 */}}
 {{- define "kcm.webhook.serviceName" -}}

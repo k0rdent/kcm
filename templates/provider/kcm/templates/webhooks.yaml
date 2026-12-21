@@ -13,10 +13,33 @@ webhooks:
       service:
         name: {{ include "kcm.webhook.serviceName" . }}
         namespace: {{ include "kcm.webhook.serviceNamespace" . }}
+        path: /mutate-k0rdent-mirantis-com-v1beta2-clusterdeployment
+    failurePolicy: Fail
+    matchPolicy: Exact
+    name: mutation.clusterdeployment.k0rdent.mirantis.com
+    rules:
+      - apiGroups:
+          - k0rdent.mirantis.com
+        apiVersions:
+          - v1beta2
+        operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+        resources:
+          - clusterdeployments
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+      - v1beta1
+    clientConfig:
+      service:
+        name: {{ include "kcm.webhook.serviceName" . }}
+        namespace: {{ include "kcm.webhook.serviceNamespace" . }}
         path: /mutate-k0rdent-mirantis-com-v1beta1-clusterdeployment
     failurePolicy: Fail
-    matchPolicy: Equivalent
-    name: mutation.clusterdeployment.k0rdent.mirantis.com
+    matchPolicy: Exact
+    name: mutation.v1beta1.clusterdeployment.k0rdent.mirantis.com
     rules:
       - apiGroups:
           - k0rdent.mirantis.com
@@ -132,10 +155,33 @@ webhooks:
       service:
         name: {{ include "kcm.webhook.serviceName" . }}
         namespace: {{ include "kcm.webhook.serviceNamespace" . }}
-        path: /validate-k0rdent-mirantis-com-v1beta1-clusterdeployment
+        path: /validate-k0rdent-mirantis-com-v1beta2-clusterdeployment
     failurePolicy: Fail
     matchPolicy: Equivalent
     name: validation.clusterdeployment.k0rdent.mirantis.com
+    rules:
+      - apiGroups:
+          - k0rdent.mirantis.com
+        apiVersions:
+          - v1beta2
+        operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+        resources:
+          - clusterdeployments
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+      - v1beta1
+    clientConfig:
+      service:
+        name: {{ include "kcm.webhook.serviceName" . }}
+        namespace: {{ include "kcm.webhook.serviceNamespace" . }}
+        path: /validate-k0rdent-mirantis-com-v1beta1-clusterdeployment
+    failurePolicy: Fail
+    matchPolicy: Exact
+    name: validation.v1beta1.clusterdeployment.k0rdent.mirantis.com
     rules:
       - apiGroups:
           - k0rdent.mirantis.com
@@ -144,7 +190,6 @@ webhooks:
         operations:
           - CREATE
           - UPDATE
-          - DELETE
         resources:
           - clusterdeployments
     sideEffects: None
@@ -178,10 +223,32 @@ webhooks:
       service:
         name: {{ include "kcm.webhook.serviceName" . }}
         namespace: {{ include "kcm.webhook.serviceNamespace" . }}
-        path: /validate-k0rdent-mirantis-com-v1beta1-multiclusterservice
+        path: /validate-k0rdent-mirantis-com-v1beta2-multiclusterservice
     failurePolicy: Fail
     matchPolicy: Equivalent
     name: validation.multiclusterservice.k0rdent.mirantis.com
+    rules:
+      - apiGroups:
+          - k0rdent.mirantis.com
+        apiVersions:
+          - v1beta2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - multiclusterservices
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+      - v1beta1
+    clientConfig:
+      service:
+        name: {{ include "kcm.webhook.serviceName" . }}
+        namespace: {{ include "kcm.webhook.serviceNamespace" . }}
+        path: /validate-k0rdent-mirantis-com-v1beta1-multiclusterservice
+    failurePolicy: Fail
+    matchPolicy: Exact
+    name: validation.v1beta1.multiclusterservice.k0rdent.mirantis.com
     rules:
       - apiGroups:
           - k0rdent.mirantis.com

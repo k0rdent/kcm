@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 var _ = Describe("Backup Controller Failure Cases", func() {
@@ -118,12 +119,12 @@ var _ = Describe("Backup Controller Failure Cases", func() {
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, template))).To(Succeed())
 
 		// Delete any cluster deployments
-		validCluster := &kcmv1.ClusterDeployment{
+		validCluster := &kcmv2.ClusterDeployment{
 			Name: clusterDeployName + "-valid", Namespace: "default",
 		}
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, validCluster))).To(Succeed())
 
-		invalidCluster := &kcmv1.ClusterDeployment{
+		invalidCluster := &kcmv2.ClusterDeployment{
 			Name: clusterDeployName + "-invalid", Namespace: "default",
 		}
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, invalidCluster))).To(Succeed())
@@ -137,10 +138,10 @@ var _ = Describe("Backup Controller Failure Cases", func() {
 
 	It("Should handle missing region references gracefully", func() {
 		// Create cluster deployment with invalid region
-		invalidCluster := &kcmv1.ClusterDeployment{
+		invalidCluster := &kcmv2.ClusterDeployment{
 			Name:      clusterDeployName + "-invalid",
 			Namespace: "default",
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Template:   clusterTemplate,
 				Credential: credentialName,
 			},
@@ -154,10 +155,10 @@ var _ = Describe("Backup Controller Failure Cases", func() {
 		}).WithTimeout(timeout).WithPolling(interval).Should(BeTrue())
 
 		// Create cluster with valid region
-		validCluster := &kcmv1.ClusterDeployment{
+		validCluster := &kcmv2.ClusterDeployment{
 			Name:      clusterDeployName + "-valid",
 			Namespace: "default",
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Template:   clusterTemplate,
 				Credential: credentialName,
 			},
@@ -209,10 +210,10 @@ var _ = Describe("Backup Controller Failure Cases", func() {
 
 	It("Should handle progressing backups correctly", func() {
 		// Create cluster with valid region
-		validCluster := &kcmv1.ClusterDeployment{
+		validCluster := &kcmv2.ClusterDeployment{
 			Name:      clusterDeployName + "-valid",
 			Namespace: "default",
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Template:   clusterTemplate,
 				Credential: credentialName,
 			},
@@ -274,10 +275,10 @@ var _ = Describe("Backup Controller Failure Cases", func() {
 
 	It("Should handle restoration of backups", func() {
 		// Create cluster with valid region
-		validCluster := &kcmv1.ClusterDeployment{
+		validCluster := &kcmv2.ClusterDeployment{
 			Name:      clusterDeployName + "-valid",
 			Namespace: "default",
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Template:   clusterTemplate,
 				Credential: credentialName,
 			},

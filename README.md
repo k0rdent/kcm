@@ -135,7 +135,7 @@ additional notes on Hosted control plane in k0rdent Docs, see
 > For details, see [Dryrun](#dry-run).
 
 ```yaml
-apiVersion: k0rdent.mirantis.com/v1beta1
+apiVersion: k0rdent.mirantis.com/v1beta2
 kind: ClusterDeployment
 metadata:
   name: <cluster-name>

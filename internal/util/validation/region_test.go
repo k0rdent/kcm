@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -96,7 +97,7 @@ func TestRegionClusterReference(t *testing.T) {
 	})
 
 	t.Run("clusterDeployment reference found: success", func(t *testing.T) {
-		cd := &kcmv1.ClusterDeployment{Name: "cd1", Namespace: "ns1"}
+		cd := &kcmv2.ClusterDeployment{Name: "cd1", Namespace: "ns1"}
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(cd).Build()
 
 		rgn := &kcmv1.Region{Spec: kcmv1.RegionSpec{
@@ -116,7 +117,7 @@ func TestRegionDeletionAllowed(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv1.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			Build()
 
 		if err := RegionDeletionAllowed(context.Background(), c, rgn); err != nil {
@@ -132,7 +133,7 @@ func TestRegionDeletionAllowed(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv1.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			WithObjects(cred).
 			Build()
 
@@ -146,14 +147,14 @@ func TestRegionDeletionAllowed(t *testing.T) {
 			Name: "cred1", Namespace: "ns1",
 			Spec: kcmv1.CredentialSpec{Region: "region1"},
 		}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{Credential: "cred1"},
+			Spec: kcmv2.ClusterDeploymentSpec{Credential: "cred1"},
 		}
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv1.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			WithObjects(cred, cd).
 			Build()
 

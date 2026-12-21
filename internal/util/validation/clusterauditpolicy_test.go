@@ -21,6 +21,7 @@ import (
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func TestValidateClusterAuditPolicy(t *testing.T) {
@@ -59,7 +60,7 @@ func TestClusterAuditPolicyDeletionAllowed(t *testing.T) {
 
 	testDeletionAllowedByClusterDeploymentRef(
 		t, clPolicy, ClusterAuditPolicyDeletionAllowed,
-		kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv1.ExtractClusterAuditPolicyNameFromClusterDeployment,
-		kcmv1.ClusterDeploymentSpec{AuditPolicy: "policy1"},
+		kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment,
+		kcmv2.ClusterDeploymentSpec{AuditPolicy: "policy1"},
 	)
 }

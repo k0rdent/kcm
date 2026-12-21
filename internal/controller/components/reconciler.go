@@ -62,6 +62,9 @@ type ReconcileComponentsOpts struct {
 	// values, below the component's own config and the controller-derived values.
 	// Taken from the Management or Region spec.
 	GlobalValues *apiextv1.JSON
+	// conversionWebhook is the value to keep for the KCM conversion webhook while cert-manager
+	// is not verified; nil leaves it unset, for the chart to decide.
+	conversionWebhook *bool
 	// Labels defines additional labels to apply to the created HelmReleases.
 	Labels map[string]string
 
@@ -157,6 +160,12 @@ func Reconcile(
 		opts.CertManagerInstalled = true
 	} else {
 		opts.CertManagerInstalled = certManagerInstalled(ctx, restConfig, opts.Namespace) == nil
+	}
+	if !opts.CertManagerInstalled {
+		kcmChart := cluster.KCMComponentInfo(release, config.KCMHelmReleaseName()).ChartName
+		opts.conversionWebhook = currentConversionWebhook(ctx, mgmtClient, client.ObjectKey{
+			Namespace: opts.Namespace, Name: helm.ReleaseName(cluster.HelmReleasePrefix(), kcmChart),
+		})
 	}
 	opts.GlobalValues = cluster.Components().GlobalValues
 

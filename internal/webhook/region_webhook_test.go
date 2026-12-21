@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	validationutil "github.com/K0rdent/kcm/internal/util/validation"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
 	"github.com/K0rdent/kcm/test/objects/credential"
@@ -105,7 +106,7 @@ func TestRegionValidateCreate(t *testing.T) {
 			name: "referenced cluster deployment does not exist in the defined namespace, should fail",
 			rgn:  region.New(region.WithClusterDeploymentReference(systemNamespace, clusterDeploymentName)),
 			existingObjects: []runtime.Object{
-				&kcmv1.ClusterDeployment{
+				&kcmv2.ClusterDeployment{
 					Namespace: "test",
 					Name:      clusterDeploymentName,
 				},
@@ -116,7 +117,7 @@ func TestRegionValidateCreate(t *testing.T) {
 			name: "referenced cluster deployment exists, should succeed",
 			rgn:  region.New(region.WithClusterDeploymentReference(systemNamespace, clusterDeploymentName)),
 			existingObjects: []runtime.Object{
-				&kcmv1.ClusterDeployment{
+				&kcmv2.ClusterDeployment{
 					Namespace: systemNamespace,
 					Name:      clusterDeploymentName,
 				},
@@ -643,7 +644,7 @@ func TestRegionValidateUpdate(t *testing.T) {
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
 				WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv1.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &RegionValidator{Client: c, SystemNamespace: systemNamespace}
 
@@ -713,7 +714,7 @@ func TestRegionValidateDelete(t *testing.T) {
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
 				WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-				WithIndex(&kcmv1.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv1.ExtractCredentialNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 				Build()
 
 			validator := &RegionValidator{Client: c, SystemNamespace: systemNamespace}
