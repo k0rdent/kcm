@@ -7,6 +7,6 @@ dependencies:
   version: 1.21.5
 - name: kcm-regional
   repository: file://../kcm-regional
-  version: 1.13.3
-digest: sha256:fd556bd4e3974498d523b68f6cc647570d06dc79b0c14f31b09b43ad90465f33
-generated: "2026-12-14T22:46:03.5238+07:00"
+  version: 1.13.4
+digest: sha256:38c00a4578c8db3f4e22f57ce85e19fc4dbcf5243fe46dc7ed34d5abe902bf2c
+generated: "2026-12-21T21:50:44.721488+04:00"
