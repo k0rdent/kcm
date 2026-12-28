@@ -20,11 +20,11 @@ import (
 	. "github.com/onsi/gomega"
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func (v *ClusterUpgrade) Run(ctx context.Context) {
-	cluster := &kcmv1.ClusterDeployment{}
+	cluster := &kcmv2.ClusterDeployment{}
 	err := v.mgmtClient.Get(ctx, crclient.ObjectKey{
 		Namespace: v.namespace,
 		Name:      v.name,

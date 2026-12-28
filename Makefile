@@ -75,6 +75,7 @@ manifests: controller-gen yq ## Generate CustomResourceDefinition objects.
 	@# braces - sveltos documents a chart URL instantiated per cluster - which
 	@# helm would evaluate against the chart's own values and fail on.
 	find $(MANAGEMENT_CRDS_DIR) $(REGIONAL_CRDS_DIR) -maxdepth 1 -name "*.yaml" -exec sed -i 's/{{/{{"{{"}}/g' {} \;
+	YQ=$(YQ) $(SHELL) hack/crd-conversion.bash $(MANAGEMENT_CRDS_DIR)/*.yaml
 
 .PHONY: generate
 generate: controller-gen ## Generate DeepCopy and related API boilerplate.

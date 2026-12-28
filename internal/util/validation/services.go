@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/serviceset"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
@@ -47,25 +48,14 @@ func IsDriftDetectionNotSupported(err error) bool {
 	return errors.Is(err, errDriftDetectionNotSupported)
 }
 
-// serviceSpecReload validates that the given [github.com/K0rdent/kcm/api/v1beta1.ServiceSpec]
+// serviceSpecReload validates that the given [github.com/K0rdent/kcm/api/v1beta2.ServiceSpec]
 // does not request the unsupported reload (rolling restart on mounted ConfigMap/Secret change)
-// feature, whether set via the deprecated top-level reload field or via the provider-specific raw config.
+// feature via the provider-specific raw config.
 //
 // The raw config is only interpreted as Sveltos's reloader when the spec targets the default
 // (Sveltos) state-management provider: a non-default provider's config is opaque to this
 // package and may not even be a JSON object, let alone use "reloader" with Sveltos's meaning.
-func serviceSpecReload(spec kcmv1.ServiceSpec) error {
-	// The deprecated top-level reload field is only honored by
-	// [github.com/K0rdent/kcm/internal/serviceset.StateManagementProviderConfigFromServiceSpec]
-	// when neither provider name nor config is set; in every other combination it has no
-	// effect and must not be rejected.
-	if spec.Provider.Name == "" && spec.Provider.Config == nil {
-		if spec.Reload { //nolint:staticcheck // SA1019: still need to catch the deprecated field until it's removed
-			return errReloadNotSupported
-		}
-		return nil
-	}
-
+func serviceSpecReload(spec kcmv2.ServiceSpec) error {
 	if spec.Provider.Config == nil || len(spec.Provider.Config.Raw) == 0 {
 		return nil
 	}
@@ -95,18 +85,14 @@ func serviceSpecReload(spec kcmv1.ServiceSpec) error {
 	return nil
 }
 
-// serviceSpecDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta1.ServiceSpec]
-// does not request the unsupported ContinuousWithDriftDetection sync mode, whether set via the
-// deprecated top-level syncMode field or via the provider-specific raw config.
+// serviceSpecDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta2.ServiceSpec]
+// does not request the unsupported ContinuousWithDriftDetection sync mode via the
+// provider-specific raw config.
 //
 // The raw config is only interpreted as Sveltos's syncMode when the spec targets the default
 // (Sveltos) state-management provider: a non-default provider's config is opaque to this
 // package and may not even be a JSON object, let alone use "syncMode" with Sveltos's meaning.
-func serviceSpecDriftDetection(spec kcmv1.ServiceSpec) error {
-	if spec.SyncMode == string(addoncontrollerv1beta1.SyncModeContinuousWithDriftDetection) { //nolint:staticcheck // SA1019: still need to catch the deprecated field until it's removed
-		return errDriftDetectionNotSupported
-	}
-
+func serviceSpecDriftDetection(spec kcmv2.ServiceSpec) error {
 	if spec.Provider.Config == nil {
 		return nil
 	}

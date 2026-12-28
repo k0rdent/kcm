@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/helm"
 )
 
@@ -192,9 +193,9 @@ func (v *ServiceTemplateValidator) ValidateDelete(ctx context.Context, obj *kcmv
 
 	// MultiClusterServices can only refer to serviceTemplates in system namespace.
 	if obj.Namespace == v.SystemNamespace {
-		multiSvcClusters := &kcmv1.MultiClusterServiceList{}
+		multiSvcClusters := &kcmv2.MultiClusterServiceList{}
 		if err := v.List(ctx, multiSvcClusters,
-			client.MatchingFields{kcmv1.MultiClusterServiceTemplatesIndexKey: obj.Name},
+			client.MatchingFields{kcmv2.MultiClusterServiceTemplatesIndexKey: obj.Name},
 			client.Limit(1)); err != nil {
 			return nil, err
 		}
@@ -284,14 +285,14 @@ func (v TemplateValidator) templateIsInUseByCluster(ctx context.Context, templat
 
 	switch v.templateKind {
 	case kcmv1.ClusterTemplateKind:
-		key = kcmv1.ClusterDeploymentTemplateIndexKey
+		key = kcmv2.ClusterDeploymentTemplateIndexKey
 	case kcmv1.ServiceTemplateKind:
-		key = kcmv1.ClusterDeploymentServiceTemplatesIndexKey
+		key = kcmv2.ClusterDeploymentServiceTemplatesIndexKey
 	default:
 		return false, fmt.Errorf("invalid Template kind %s. Supported values are: %s and %s", v.templateKind, kcmv1.ClusterTemplateKind, kcmv1.ServiceTemplateKind)
 	}
 
-	clusterDeployments := &kcmv1.ClusterDeploymentList{}
+	clusterDeployments := &kcmv2.ClusterDeploymentList{}
 	if err := v.List(ctx, clusterDeployments,
 		client.InNamespace(template.GetNamespace()),
 		client.MatchingFields{key: template.GetName()},

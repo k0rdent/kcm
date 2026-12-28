@@ -89,8 +89,8 @@ var _ = Describe("AWS Templates", Label("provider:cloud", "provider:aws"), Order
 	)
 
 	// updateClusterDeploymentLabel sets the given label value on the given ClusterDeployment.
-	// updateClusterDeploymentLabel := func(ctx context.Context, cl crclient.Client, cd *kcmv1.ClusterDeployment, label, value string) {
-	// 	toUpdate := kcmv1.ClusterDeployment{}
+	// updateClusterDeploymentLabel := func(ctx context.Context, cl crclient.Client, cd *kcmv2.ClusterDeployment, label, value string) {
+	// 	toUpdate := kcmv2.ClusterDeployment{}
 	// 	Expect(cl.Get(ctx, crclient.ObjectKeyFromObject(cd), &toUpdate)).NotTo(HaveOccurred())
 	// 	if toUpdate.Labels == nil {
 	// 		toUpdate.Labels = map[string]string{}

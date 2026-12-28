@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -102,8 +103,8 @@ func (f *parentDataFetcher) fetch(ctx context.Context, parentReader client.Reade
 	if dataScope.isMgmt() {
 		if err := f.retry(ctx, func() error {
 			f.clusters = nil // a retried fetch starts over
-			return kubeutil.EachPage(ctx, parentReader, func() *kcmv1.ClusterDeploymentList { return new(kcmv1.ClusterDeploymentList) },
-				func(page *kcmv1.ClusterDeploymentList) (bool, error) {
+			return kubeutil.EachPage(ctx, parentReader, func() *kcmv2.ClusterDeploymentList { return new(kcmv2.ClusterDeploymentList) },
+				func(page *kcmv2.ClusterDeploymentList) (bool, error) {
 					for _, v := range page.Items {
 						if v.Status.Region != "" {
 							continue

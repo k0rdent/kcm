@@ -1,4 +1,4 @@
-apiVersion: k0rdent.mirantis.com/v1beta1
+apiVersion: k0rdent.mirantis.com/v1beta2
 kind: ClusterDeployment
 metadata:
   name: azure-${CLUSTER_NAME_SUFFIX}

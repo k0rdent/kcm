@@ -37,6 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 )
 
@@ -197,7 +198,7 @@ func (t *SegmentIO) Collect(ctx context.Context) error {
 			props["userServiceCount"] = countChildUserServices(parentData.profilesList, parentData.partialCapiClusters)
 
 			if dataScope.isMgmt() { // sanity
-				if cld, ok := cluster.(*kcmv1.ClusterDeployment); ok {
+				if cld, ok := cluster.(*kcmv2.ClusterDeployment); ok {
 					props["clusterDeploymentID"] = string(cld.UID)
 					props["template"] = cld.Spec.Template
 

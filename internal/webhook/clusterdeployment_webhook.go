@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	validationutil "github.com/K0rdent/kcm/internal/util/validation"
 )
 
@@ -43,19 +44,25 @@ var errClusterUpgradeForbidden = errors.New("cluster upgrade is forbidden")
 
 func (v *ClusterDeploymentValidator) SetupWebhookWithManager(mgr ctrl.Manager) error {
 	v.Client = mgr.GetClient()
-	return ctrl.NewWebhookManagedBy(mgr, &kcmv1.ClusterDeployment{}).
+	if err := ctrl.NewWebhookManagedBy(mgr, &kcmv1.ClusterDeployment{}).
+		WithDefaulter(legacyClusterDeploymentDefaulter{v}).
+		WithValidator(legacyClusterDeploymentValidator{}).
+		Complete(); err != nil {
+		return err
+	}
+	return ctrl.NewWebhookManagedBy(mgr, &kcmv2.ClusterDeployment{}).
 		WithValidator(v).
 		WithDefaulter(v).
 		Complete()
 }
 
 var (
-	_ admission.Validator[*kcmv1.ClusterDeployment] = &ClusterDeploymentValidator{}
-	_ admission.Defaulter[*kcmv1.ClusterDeployment] = &ClusterDeploymentValidator{}
+	_ admission.Validator[*kcmv2.ClusterDeployment] = &ClusterDeploymentValidator{}
+	_ admission.Defaulter[*kcmv2.ClusterDeployment] = &ClusterDeploymentValidator{}
 )
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type.
-func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, clusterDeployment *kcmv1.ClusterDeployment) (admission.Warnings, error) {
+func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, clusterDeployment *kcmv2.ClusterDeployment) (admission.Warnings, error) {
 	var warnings admission.Warnings
 
 	template, err := v.getClusterDeploymentTemplate(ctx, clusterDeployment.Namespace, clusterDeployment.Spec.Template)
@@ -105,7 +112,7 @@ func (v *ClusterDeploymentValidator) ValidateCreate(ctx context.Context, cluster
 }
 
 // ValidateUpdate implements webhook.Validator so a webhook will be registered for the type.
-func (v *ClusterDeploymentValidator) ValidateUpdate(ctx context.Context, oldClusterDeployment, newClusterDeployment *kcmv1.ClusterDeployment) (admission.Warnings, error) {
+func (v *ClusterDeploymentValidator) ValidateUpdate(ctx context.Context, oldClusterDeployment, newClusterDeployment *kcmv2.ClusterDeployment) (admission.Warnings, error) {
 	var warnings admission.Warnings
 
 	oldTemplate := oldClusterDeployment.Spec.Template
@@ -206,12 +213,12 @@ func (v *ClusterDeploymentValidator) ValidateUpdate(ctx context.Context, oldClus
 }
 
 // ValidateDelete implements webhook.Validator so a webhook will be registered for the type.
-func (v *ClusterDeploymentValidator) ValidateDelete(ctx context.Context, clusterDeployment *kcmv1.ClusterDeployment) (admission.Warnings, error) {
+func (v *ClusterDeploymentValidator) ValidateDelete(ctx context.Context, clusterDeployment *kcmv2.ClusterDeployment) (admission.Warnings, error) {
 	return nil, validationutil.ClusterDeploymentDeletionAllowed(ctx, v.Client, clusterDeployment)
 }
 
 // Default implements webhook.Defaulter so a webhook will be registered for the type.
-func (v *ClusterDeploymentValidator) Default(ctx context.Context, clusterDeployment *kcmv1.ClusterDeployment) error {
+func (v *ClusterDeploymentValidator) Default(ctx context.Context, clusterDeployment *kcmv2.ClusterDeployment) error {
 	// Only apply defaults when there's no configuration provided;
 	// if template ref is empty, then nothing to default
 	if clusterDeployment.Spec.Config != nil || clusterDeployment.Spec.Template == "" {
@@ -234,6 +241,31 @@ func (v *ClusterDeploymentValidator) Default(ctx context.Context, clusterDeploym
 	clusterDeployment.Spec.DryRun = true
 	clusterDeployment.Spec.Config = &apiextv1.JSON{Raw: template.Status.Config.Raw}
 
+	return nil
+}
+
+// legacyClusterDeploymentDefaulter defaults a v1beta1 ClusterDeployment in its own version.
+// Sent to the v1beta2 webhook, a mutated object comes back converted: its deprecated
+// serviceSpec fields are folded away before the v1beta1 validator gets to see them.
+type legacyClusterDeploymentDefaulter struct {
+	v *ClusterDeploymentValidator
+}
+
+var _ admission.Defaulter[*kcmv1.ClusterDeployment] = legacyClusterDeploymentDefaulter{}
+
+func (d legacyClusterDeploymentDefaulter) Default(ctx context.Context, legacy *kcmv1.ClusterDeployment) error {
+	cd := &kcmv2.ClusterDeployment{
+		ObjectMeta: legacy.ObjectMeta,
+		Spec: kcmv2.ClusterDeploymentSpec{
+			Config:   legacy.Spec.Config,
+			Template: legacy.Spec.Template,
+			DryRun:   legacy.Spec.DryRun,
+		},
+	}
+	if err := d.v.Default(ctx, cd); err != nil {
+		return err
+	}
+	legacy.Spec.Config, legacy.Spec.DryRun = cd.Spec.Config, cd.Spec.DryRun
 	return nil
 }
 

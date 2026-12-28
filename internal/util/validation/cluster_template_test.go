@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -110,9 +111,9 @@ func Test_validateCompatibilityAttrs(t *testing.T) {
 func TestClusterTemplateProviders(t *testing.T) {
 	t.Run("Credential not found returns error", func(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{Credential: "missing-cred"},
+			Spec: kcmv2.ClusterDeploymentSpec{Credential: "missing-cred"},
 		}
 
 		err := ClusterTemplateProviders(context.Background(), c, &kcmv1.ClusterTemplate{}, cd)
@@ -133,9 +134,9 @@ func TestClusterTemplateProviders(t *testing.T) {
 		}
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(cred, mgmt).Build()
 
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{Credential: "cred1"},
+			Spec: kcmv2.ClusterDeploymentSpec{Credential: "cred1"},
 		}
 		clusterTemplate := &kcmv1.ClusterTemplate{
 			Status: kcmv1.ClusterTemplateStatus{Providers: kcmv1.Providers{"aws"}},
@@ -151,9 +152,9 @@ func TestClusterTemplateProviders(t *testing.T) {
 		mgmt := &kcmv1.Management{Name: kcmv1.ManagementName}
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(cred, mgmt).Build()
 
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{Credential: "cred1"},
+			Spec: kcmv2.ClusterDeploymentSpec{Credential: "cred1"},
 		}
 		clusterTemplate := &kcmv1.ClusterTemplate{
 			Status: kcmv1.ClusterTemplateStatus{Providers: kcmv1.Providers{"aws"}},
@@ -170,7 +171,7 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 	t.Run("no services and no k8s version: nothing to do", func(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
 
-		err := ClusterTemplateK8sCompatibility(context.Background(), c, &kcmv1.ClusterTemplate{}, &kcmv1.ClusterDeployment{})
+		err := ClusterTemplateK8sCompatibility(context.Background(), c, &kcmv1.ClusterTemplate{}, &kcmv2.ClusterDeployment{})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -180,9 +181,9 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
 
 		clusterTemplate := &kcmv1.ClusterTemplate{Status: kcmv1.ClusterTemplateStatus{KubernetesVersion: "v1.30.0"}}
-		cd := &kcmv1.ClusterDeployment{
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+		cd := &kcmv2.ClusterDeployment{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: "missing-svc-tpl", Disable: true}},
 				},
 			},
@@ -197,10 +198,10 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()
 
 		clusterTemplate := &kcmv1.ClusterTemplate{Status: kcmv1.ClusterTemplateStatus{KubernetesVersion: "v1.30.0"}}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: "missing-svc-tpl"}},
 				},
 			},
@@ -217,10 +218,10 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(svcTpl).Build()
 
 		clusterTemplate := &kcmv1.ClusterTemplate{Status: kcmv1.ClusterTemplateStatus{KubernetesVersion: "v1.30.0"}}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: "svc-tpl"}},
 				},
 			},
@@ -239,10 +240,10 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(svcTpl).Build()
 
 		clusterTemplate := &kcmv1.ClusterTemplate{Status: kcmv1.ClusterTemplateStatus{KubernetesVersion: "v1.30.0"}}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: "svc-tpl"}},
 				},
 			},
@@ -261,10 +262,10 @@ func TestClusterTemplateK8sCompatibility(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).WithObjects(svcTpl).Build()
 
 		clusterTemplate := &kcmv1.ClusterTemplate{Status: kcmv1.ClusterTemplateStatus{KubernetesVersion: "v1.30.0"}}
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: "svc-tpl"}},
 				},
 			},

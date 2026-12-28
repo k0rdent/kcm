@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	schemeutil "github.com/K0rdent/kcm/internal/util/scheme"
 )
@@ -153,7 +154,7 @@ func (n *k0sWorkerUpToDateNudger) Start(ctx context.Context) error {
 func (n *k0sWorkerUpToDateNudger) nudge(ctx context.Context) {
 	l := ctrl.LoggerFrom(ctx)
 
-	cds := new(kcmv1.ClusterDeploymentList)
+	cds := new(kcmv2.ClusterDeploymentList)
 	if err := n.mgmtClient.List(ctx, cds); err != nil {
 		l.Error(err, "failed to list ClusterDeployments")
 		return
@@ -206,7 +207,7 @@ func (n *k0sWorkerUpToDateNudger) nudge(ctx context.Context) {
 // targetFor returns the target of cd's region, resolving every region once per run. It
 // returns only the failure to read cd's Credential: a region that cannot be resolved is
 // logged once and skipped for the rest of the run.
-func (n *k0sWorkerUpToDateNudger) targetFor(ctx context.Context, cd *kcmv1.ClusterDeployment, targets map[string]*k0sNudgeTarget) (*k0sNudgeTarget, error) {
+func (n *k0sWorkerUpToDateNudger) targetFor(ctx context.Context, cd *kcmv2.ClusterDeployment, targets map[string]*k0sNudgeTarget) (*k0sNudgeTarget, error) {
 	cred := new(kcmv1.Credential)
 	credKey := client.ObjectKey{Namespace: cd.Namespace, Name: cd.Spec.Credential}
 	if err := n.mgmtClient.Get(ctx, credKey, cred); err != nil {
@@ -261,7 +262,7 @@ func (n *k0sWorkerUpToDateNudger) resolveTarget(ctx context.Context, region stri
 	return t, nil
 }
 
-func (n *k0sWorkerUpToDateNudger) nudgeClusterDeployment(ctx context.Context, t *k0sNudgeTarget, cd *kcmv1.ClusterDeployment, seen map[types.UID]k0sNudge) error {
+func (n *k0sWorkerUpToDateNudger) nudgeClusterDeployment(ctx context.Context, t *k0sNudgeTarget, cd *kcmv2.ClusterDeployment, seen map[types.UID]k0sNudge) error {
 	clusters := new(clusterapiv1.ClusterList)
 	if err := t.reader.List(ctx, clusters,
 		client.InNamespace(cd.Namespace),

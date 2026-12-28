@@ -27,12 +27,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // ClusterTemplateProviders validates that all required providers are exposed and
 // compatible by the parent object (either [github.com/K0rdent/kcm/api/v1beta1.Management] or
 // [github.com/K0rdent/kcm/api/v1beta1.Region]).
-func ClusterTemplateProviders(ctx context.Context, mgmtClient client.Client, clusterTemplate *kcmv1.ClusterTemplate, cd *kcmv1.ClusterDeployment) error {
+func ClusterTemplateProviders(ctx context.Context, mgmtClient client.Client, clusterTemplate *kcmv1.ClusterTemplate, cd *kcmv2.ClusterDeployment) error {
 	cred := &kcmv1.Credential{}
 	credKey := client.ObjectKey{Namespace: cd.Namespace, Name: cd.Spec.Credential}
 	if err := mgmtClient.Get(ctx, credKey, cred); err != nil {
@@ -115,7 +116,7 @@ func (constraintViolationError) Is(target error) bool { return target == ErrK8sC
 // referenced by the given [github.com/K0rdent/kcm/api/v1beta1.ClusterDeployment].
 //
 // A violation is wrapped in [ErrK8sConstraintViolated].
-func ClusterTemplateK8sCompatibility(ctx context.Context, cl client.Client, clusterTemplate *kcmv1.ClusterTemplate, cd *kcmv1.ClusterDeployment) error {
+func ClusterTemplateK8sCompatibility(ctx context.Context, cl client.Client, clusterTemplate *kcmv1.ClusterTemplate, cd *kcmv2.ClusterDeployment) error {
 	templates := make([]string, 0, len(cd.Spec.ServiceSpec.Services))
 	for _, svc := range cd.Spec.ServiceSpec.Services {
 		if !svc.Disable {

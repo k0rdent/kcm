@@ -5,8 +5,19 @@ metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
     helm.sh/resource-policy: keep
+    cert-manager.io/inject-ca-from: {{ include "kcm.webhook.certNamespace" . }}/{{ include "kcm.webhook.certName" . }}
   name: multiclusterservices.k0rdent.mirantis.com
 spec:
+  conversion:
+    strategy: Webhook
+    webhook:
+      clientConfig:
+        service:
+          name: {{ include "kcm.webhook.serviceName" . }}
+          namespace: {{ include "kcm.webhook.serviceNamespace" . }}
+          path: /convert
+      conversionReviewVersions:
+        - v1
   group: k0rdent.mirantis.com
   names:
     kind: MultiClusterService
@@ -34,6 +45,8 @@ spec:
           jsonPath: .metadata.creationTimestamp
           name: Age
           type: date
+      deprecated: true
+      deprecationWarning: k0rdent.mirantis.com/v1beta1 MultiClusterService is deprecated, use k0rdent.mirantis.com/v1beta2
       name: v1beta1
       schema:
         openAPIV3Schema:
@@ -894,6 +907,803 @@ spec:
                       minItems: 0
                       type: array
                       x-kubernetes-list-type: atomic
+                  type: object
+              type: object
+            status:
+              description: status describes the observed state
+              minProperties: 1
+              properties:
+                conditions:
+                  description: conditions contains details for the current state of the MultiClusterService.
+                  items:
+                    description: Condition contains details for one aspect of the current state of this API Resource.
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          lastTransitionTime is the last time the condition transitioned from one status to another.
+                          This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                        format: date-time
+                        type: string
+                      message:
+                        description: |-
+                          message is a human readable message indicating details about the transition.
+                          This may be an empty string.
+                        maxLength: 32768
+                        type: string
+                      observedGeneration:
+                        description: |-
+                          observedGeneration represents the .metadata.generation that the condition was set based upon.
+                          For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                          with respect to the current state of the instance.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      reason:
+                        description: |-
+                          reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                          Producers of specific condition types may define expected values and meanings for this field,
+                          and whether the values are considered a guaranteed API.
+                          The value should be a CamelCase string.
+                          This field may not be empty.
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                        type: string
+                      status:
+                        description: status of the condition, one of True, False, Unknown.
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  minItems: 0
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - type
+                  x-kubernetes-list-type: map
+                matchingClusters:
+                  description: matchingClusters contains a list of clusters matching MultiClusterService selector
+                  items:
+                    description: MatchingCluster is a cluster matching the given selector.
+                    minProperties: 1
+                    properties:
+                      apiVersion:
+                        description: API version of the referent.
+                        type: string
+                      deployed:
+                        description: deployed indicates whether all services were successfully deployed.
+                        type: boolean
+                      fieldPath:
+                        description: |-
+                          If referring to a piece of an object instead of an entire object, this string
+                          should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                          For example, if the object reference is to a container within a pod, this would take on a value like:
+                          "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                          the event) or if no container name is specified "spec.containers[2]" (container with
+                          index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                          referencing a part of an object.
+                        type: string
+                      kind:
+                        description: |-
+                          Kind of the referent.
+                          More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                        type: string
+                      lastTransitionTime:
+                        description: lastTransitionTime reflects when Deployed state was changed last time.
+                        format: date-time
+                        type: string
+                      message:
+                        description: message is a human-readable explanation of Reason.
+                        minLength: 1
+                        type: string
+                      name:
+                        description: |-
+                          Name of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                      namespace:
+                        description: |-
+                          Namespace of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                        type: string
+                      reason:
+                        description: |-
+                          reason is a brief machine-readable explanation for why services are not yet
+                          Deployed on this cluster, e.g. MultiClusterServiceDependencyNotReady when this
+                          MultiClusterService is waiting for a MultiClusterService it depends on to finish
+                          deploying its services here.
+                        minLength: 1
+                        type: string
+                      regional:
+                        description: regional indicates whether given cluster is regional.
+                        type: boolean
+                      resourceVersion:
+                        description: |-
+                          Specific resourceVersion to which this reference is made, if any.
+                          More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                        type: string
+                      uid:
+                        description: |-
+                          UID of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  minItems: 0
+                  type: array
+                  x-kubernetes-list-type: atomic
+                observedGeneration:
+                  description: observedGeneration is the last observed generation.
+                  format: int64
+                  minimum: 1
+                  type: integer
+                services:
+                  description: services contains details for the state of services.
+                  items:
+                    description: ServiceState is the state of a Service
+                    properties:
+                      conditions:
+                        description: conditions is a list of conditions for the Service
+                        items:
+                          description: Condition contains details for one aspect of the current state of this API Resource.
+                          properties:
+                            lastTransitionTime:
+                              description: |-
+                                lastTransitionTime is the last time the condition transitioned from one status to another.
+                                This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                              format: date-time
+                              type: string
+                            message:
+                              description: |-
+                                message is a human readable message indicating details about the transition.
+                                This may be an empty string.
+                              maxLength: 32768
+                              type: string
+                            observedGeneration:
+                              description: |-
+                                observedGeneration represents the .metadata.generation that the condition was set based upon.
+                                For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                                with respect to the current state of the instance.
+                              format: int64
+                              minimum: 0
+                              type: integer
+                            reason:
+                              description: |-
+                                reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                                Producers of specific condition types may define expected values and meanings for this field,
+                                and whether the values are considered a guaranteed API.
+                                The value should be a CamelCase string.
+                                This field may not be empty.
+                              maxLength: 1024
+                              minLength: 1
+                              pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                              type: string
+                            status:
+                              description: status of the condition, one of True, False, Unknown.
+                              enum:
+                                - "True"
+                                - "False"
+                                - Unknown
+                              type: string
+                            type:
+                              description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                              maxLength: 316
+                              pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                              type: string
+                          required:
+                            - lastTransitionTime
+                            - message
+                            - reason
+                            - status
+                            - type
+                          type: object
+                        minItems: 0
+                        type: array
+                        x-kubernetes-list-map-keys:
+                          - type
+                        x-kubernetes-list-type: map
+                      failureMessage:
+                        description: failureMessage is the reason why the Service failed to deploy
+                        minLength: 1
+                        type: string
+                      lastDeployedHash:
+                        description: |-
+                          lastDeployedHash is the verifier's fingerprint of the provider-side
+                          configuration this service was most recently confirmed Deployed at.
+                          Used to recognise that a progressing state reported by the provider is
+                          transient noise from an unrelated apply (rather than a real change to
+                          this service) and to promote back to Deployed safely.
+                        minLength: 1
+                        type: string
+                      lastStateTransitionTime:
+                        description: lastStateTransitionTime is the time the State was last transitioned
+                        format: date-time
+                        type: string
+                      name:
+                        description: name is the name of the Service
+                        minLength: 1
+                        type: string
+                      namespace:
+                        description: namespace is the namespace of the Service. Empty value means default namespace.
+                        minLength: 0
+                        type: string
+                      state:
+                        description: state is the state of the Service
+                        enum:
+                          - Deployed
+                          - Provisioning
+                          - Failed
+                          - Pending
+                          - Deleting
+                          - Deleted
+                        type: string
+                      template:
+                        description: template is the name of the ServiceTemplate used to deploy the Service
+                        minLength: 1
+                        type: string
+                      type:
+                        description: type is the type of the deployment method for the Service
+                        enum:
+                          - Helm
+                          - Kustomize
+                          - Resource
+                        type: string
+                      version:
+                        description: version is the version of the Service
+                        minLength: 1
+                        type: string
+                    required:
+                      - lastStateTransitionTime
+                      - name
+                      - namespace
+                      - state
+                      - template
+                      - type
+                    type: object
+                  minItems: 0
+                  type: array
+                  x-kubernetes-list-type: atomic
+                servicesUpgradePaths:
+                  description: servicesUpgradePaths contains details for the state of services upgrade paths.
+                  items:
+                    description: ServiceUpgradePaths contains details for the state of service upgrade paths.
+                    properties:
+                      availableUpgrades:
+                        description: availableUpgrades contains details for the state of available upgrades.
+                        items:
+                          description: UpgradePath contains details for the state of service upgrade paths.
+                          minProperties: 0
+                          properties:
+                            upgradePaths:
+                              description: |-
+                                upgradePaths contains versions that the service can be upgraded to
+
+                                Deprecated: use Versions to define versions that service can be upgraded to.
+                              items:
+                                minLength: 1
+                                type: string
+                              minItems: 0
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            versions:
+                              description: versions contains the list of versions that service can be upgraded to.
+                              items:
+                                description: AvailableUpgrade is the definition of the available upgrade for the Template
+                                properties:
+                                  name:
+                                    description: name is the name of the Template to which the upgrade is available.
+                                    minLength: 1
+                                    type: string
+                                  version:
+                                    description: version is the version of the Template to which the upgrade is available.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                  - name
+                                type: object
+                              minItems: 0
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        minItems: 0
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      name:
+                        description: name is the name of the service.
+                        minLength: 1
+                        type: string
+                      namespace:
+                        description: namespace is the namespace of the service.
+                        minLength: 1
+                        type: string
+                      template:
+                        description: template is the name of the current service template.
+                        minLength: 1
+                        type: string
+                    required:
+                      - name
+                      - namespace
+                      - template
+                    type: object
+                  minItems: 0
+                  type: array
+                  x-kubernetes-list-type: atomic
+              type: object
+          type: object
+      served: true
+      storage: false
+      subresources:
+        status: {}
+    - additionalPrinterColumns:
+        - description: Number of ready out of total selected clusters
+          jsonPath: .status.conditions[?(@.type=="ClusterInReadyState")].message
+          name: Clusters
+          type: string
+        - description: StateManagementProvider name
+          jsonPath: .spec.serviceSpec.provider.name
+          name: provider
+          type: string
+        - description: Is the MultiClusterService for self-management
+          jsonPath: .spec.serviceSpec.provider.selfManagement
+          name: self-management
+          type: boolean
+        - description: Time elapsed since object creation
+          jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1beta2
+      schema:
+        openAPIV3Schema:
+          description: MultiClusterService is the Schema for the multiclusterservices API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: spec defines the desired state
+              minProperties: 0
+              properties:
+                clusterSelector:
+                  description: clusterSelector identifies target clusters to manage services on.
+                  properties:
+                    matchExpressions:
+                      description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                      items:
+                        description: |-
+                          A label selector requirement is a selector that contains values, a key, and an operator that
+                          relates the key and values.
+                        properties:
+                          key:
+                            description: key is the label key that the selector applies to.
+                            type: string
+                          operator:
+                            description: |-
+                              operator represents a key's relationship to a set of values.
+                              Valid operators are In, NotIn, Exists and DoesNotExist.
+                            type: string
+                          values:
+                            description: |-
+                              values is an array of string values. If the operator is In or NotIn,
+                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                              the values array must be empty. This array is replaced during a strategic
+                              merge patch.
+                            items:
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        required:
+                          - key
+                          - operator
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    matchLabels:
+                      additionalProperties:
+                        type: string
+                      description: |-
+                        matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                        map is equivalent to an element of matchExpressions, whose key field is "key", the
+                        operator is "In", and the values array contains only "value". The requirements are ANDed.
+                      type: object
+                  type: object
+                  x-kubernetes-map-type: atomic
+                dependsOn:
+                  description: dependsOn is a list of other MultiClusterServices this one depends on.
+                  items:
+                    minLength: 1
+                    type: string
+                  minItems: 0
+                  type: array
+                  x-kubernetes-list-type: atomic
+                keepServicesOnSelectorMismatch:
+                  description: |-
+                    keepServicesOnSelectorMismatch indicates whether ServiceSets owned by
+                    this MultiClusterService should be preserved on clusters whose labels
+                    no longer match ClusterSelector, including the case where
+                    ClusterSelector is cleared. When true, services already deployed on
+                    such clusters keep running, enabling per-cluster opt-in rollouts driven
+                    by selector changes.
+                  type: boolean
+                serviceSpec:
+                  description: serviceSpec is spec related to deployment of services.
+                  minProperties: 0
+                  properties:
+                    provider:
+                      description: provider is the definition of the provider to use to deploy services.
+                      minProperties: 1
+                      properties:
+                        config:
+                          description: config is the provider-specific configuration applied to the produced objects.
+                          x-kubernetes-preserve-unknown-fields: true
+                        name:
+                          description: name is the name of the [StateManagementProvider] object.
+                          minLength: 1
+                          type: string
+                          x-kubernetes-validations:
+                            - message: Provider name is immutable once set
+                              rule: oldSelf == '' || self == oldSelf
+                        selfManagement:
+                          description: |-
+                            selfManagement flag defines whether resources must be deployed to the management cluster itself.
+                            This field is ignored if set for ClusterDeployment.
+                          type: boolean
+                      type: object
+                    reconciliation:
+                      description: |-
+                        reconciliation controls whether the services defined in this spec are reconciled.
+                        Active, the default when unset, reconciles them as usual.
+                        Paused stops every ServiceSet created for this spec from rolling out any change:
+                        services already deployed keep running untouched, changes made to the services
+                        while paused are held back and applied once reconciliation is set back to Active,
+                        and the status of the services stays as it was when the pause took effect.
+                        Pausing does not prevent deletion: deleting the object or a ServiceSet still
+                        removes the services it deployed.
+                      enum:
+                        - Active
+                        - Paused
+                      type: string
+                    services:
+                      description: |-
+                        services is a list of services created via ServiceTemplates
+                        that could be installed on the target cluster.
+                      items:
+                        description: Service represents a Service to be deployed.
+                        properties:
+                          dependsOn:
+                            description: dependsOn specifies a list of other services that this service depends on.
+                            items:
+                              description: ServiceDependsOn identifies a service by its release name and namespace.
+                              properties:
+                                name:
+                                  description: name is the release name on target cluster.
+                                  maxLength: 253
+                                  minLength: 1
+                                  type: string
+                                namespace:
+                                  description: namespace is the release namespace on target cluster.
+                                  minLength: 1
+                                  type: string
+                              required:
+                                - name
+                              type: object
+                            minItems: 0
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          disable:
+                            description: disable can be set to disable handling of this service.
+                            type: boolean
+                          helmAction:
+                            description: helmAction specifies the action to take on a Helm chart
+                            enum:
+                              - Install
+                              - Uninstall
+                            type: string
+                          helmOptions:
+                            description: helmOptions are the options to be passed to the provider for helm installation or updates
+                            minProperties: 1
+                            properties:
+                              atomic:
+                                description: |-
+                                  atomic deletes the installation or upgrade on failure when set.
+                                  The --wait flag will be set automatically if --atomic is used
+                                type: boolean
+                              createNamespace:
+                                description: |-
+                                  createNamespace controls whether to create the release namespace
+
+                                  Deprecated: use .installOptions.createNamespace instead.
+                                type: boolean
+                              dependencyUpdate:
+                                description: dependencyUpdate updates dependencies if they are missing before installing the chart
+                                type: boolean
+                              description:
+                                description: description is the description of a Helm operation
+                                minLength: 1
+                                type: string
+                              disableHooks:
+                                description: disableHooks prevents hooks from running during install, upgrade, or uninstall
+                                type: boolean
+                              disableOpenAPIValidation:
+                                description: disableOpenAPIValidation skips validation of rendered templates against the Kubernetes OpenAPI schema
+                                type: boolean
+                              enableClientCache:
+                                description: enableClientCache is a flag to enable Helm client cache. If it is not specified, it will be set to false.
+                                type: boolean
+                              installOptions:
+                                description: installOptions are options specific to helm install
+                                properties:
+                                  createNamespace:
+                                    default: true
+                                    description: Create the release namespace if not present. Defaults to true
+                                    type: boolean
+                                  disableHooks:
+                                    default: false
+                                    description: |-
+                                      prevent hooks from running during install. If set to true, overrides
+                                      DisableHooks in HelmOptions. Use this one when you want to selective
+                                      disable hooks on install
+                                      Default to false
+                                    type: boolean
+                                  existingCRDs:
+                                    default: Fail
+                                    description: |-
+                                      ExistingCRDs controls what happens when a CRD in the chart's crds/ directory (subcharts
+                                      included) already exists in the cluster with a different definition. CRDs not yet in the
+                                      cluster are always created. Ignored when SkipCRDs is true.
+                                      Fail fails the installation and reports the CRDs that differ. No CRD is created or changed.
+                                      Skip leaves the existing CRD as it is, logs it and carries on with the rest of the chart.
+                                      Overwrite applies the CRD of the chart over the existing one.
+                                      Default to Fail
+                                    enum:
+                                      - Skip
+                                      - Fail
+                                      - Overwrite
+                                    type: string
+                                  recoverAfterConsecutiveFailures:
+                                    default: 5
+                                    description: |-
+                                      RecoverAfterConsecutiveFailures is the number of consecutive install failures for this
+                                      chart after which Sveltos uninstalls any existing release under this name before
+                                      retrying, to clear potentially stale Helm release history that would otherwise keep
+                                      blocking every subsequent install attempt. This only ever runs when there is no
+                                      currently deployed release to protect: a release that is deployed, or mid-upgrade, or
+                                      failed while already existing, is always retried through helm upgrade instead, never
+                                      through this. It only applies to a release that was never successfully installed, or
+                                      was already cleanly uninstalled.
+                                      Default to 5
+                                    type: integer
+                                  replace:
+                                    default: true
+                                    description: Replaces if set indicates to replace an older release with this one
+                                    type: boolean
+                                  takeOwnership:
+                                    default: false
+                                    description: |-
+                                      if set, install will ignore the check for helm annotations
+                                      and take ownership of the existing resources
+                                    type: boolean
+                                type: object
+                              labels:
+                                additionalProperties:
+                                  type: string
+                                description: labels that would be added to release metadata.
+                                minProperties: 0
+                                type: object
+                              replace:
+                                description: |-
+                                  replace controls whether an existing release name can be reused
+
+                                  Deprecated: use .installOptions.replace instead.
+                                type: boolean
+                              skipCRDs:
+                                description: |-
+                                  skipCRDs controls whether CRDs should be installed during install/upgrade operation.
+                                  By default, CRDs are installed if not already present.
+                                type: boolean
+                              skipSchemaValidation:
+                                description: skipSchemaValidation determines if JSON schema validation is disabled.
+                                type: boolean
+                              timeout:
+                                description: timeout is the time to wait for an individual Kubernetes operation such as a hook Job
+                                type: string
+                              uninstallOptions:
+                                description: uninstallOptions are options specific to helm uninstall
+                                properties:
+                                  deletionPropagation:
+                                    description: DeletionPropagation
+                                    enum:
+                                      - orphan
+                                      - foreground
+                                      - background
+                                    type: string
+                                  disableHooks:
+                                    default: false
+                                    description: |-
+                                      prevent hooks from running during install. If set to true, overrides
+                                      DisableHooks in HelmOptions. Use this one when you want to selective
+                                      disable hooks on uninstall
+                                      Default to false
+                                    type: boolean
+                                  keepHistory:
+                                    description: |-
+                                      When uninstall a chart with this flag, Helm removes the resources associated with the chart,
+                                      but it keeps the release information. This allows to see details about the uninstalled release
+                                      using the helm history command.
+                                    type: boolean
+                                type: object
+                              upgradeOptions:
+                                description: upgradeOptions are options specific to helm upgrade
+                                properties:
+                                  cleanupOnFail:
+                                    default: false
+                                    description: CleanupOnFail will, if true, cause the upgrade to delete newly-created resources on a failed update.
+                                    type: boolean
+                                  disableHooks:
+                                    default: false
+                                    description: |-
+                                      prevent hooks from running during install. If set to true, overrides
+                                      DisableHooks in HelmOptions. Use this one when you want to selective
+                                      disable hooks on upgrade
+                                      Default to false
+                                    type: boolean
+                                  force:
+                                    default: false
+                                    description: |-
+                                      Force will, if set to `true`, ignore certain warnings and perform the upgrade anyway.
+                                      This should be used with caution.
+                                    type: boolean
+                                  maxHistory:
+                                    default: 2
+                                    description: |-
+                                      MaxHistory limits the maximum number of revisions saved per release
+                                      Default to 2
+                                    type: integer
+                                  recreate:
+                                    default: false
+                                    description: |-
+                                      Recreate will (if true) recreate pods after a rollback.
+
+                                      Deprecated: This field is no longer supported
+                                    type: boolean
+                                  resetThenReuseValues:
+                                    default: false
+                                    description: ResetThenReuseValues will reset the values to the chart's built-ins then merge with user's last supplied values.
+                                    type: boolean
+                                  resetValues:
+                                    default: false
+                                    description: ResetValues will reset the values to the chart's built-ins rather than merging with existing.
+                                    type: boolean
+                                  reuseValues:
+                                    default: false
+                                    description: |-
+                                      ReuseValues copies values from the current release to a new release if the
+                                      new release does not have any values. If the request already has values,
+                                      or if there are no values in the current release, this does nothing.
+                                      This is skipped if the ResetValues flag is set, in which case the
+                                      request values are not altered.
+                                    type: boolean
+                                  subNotes:
+                                    default: false
+                                    description: SubNotes determines whether sub-notes are rendered in the chart.
+                                    type: boolean
+                                  takeOwnership:
+                                    default: false
+                                    description: |-
+                                      if set, upgrade will ignore the check for helm annotations
+                                      and take ownership of the existing resources
+                                    type: boolean
+                                  upgradeCRDs:
+                                    default: false
+                                    description: |-
+                                      UpgradeCRDs upgrade CRDs from the Helm Chart's crds directory
+                                      By default, CRDs are not applied during Helm upgrade action by Helm
+                                      https://helm.sh/docs/chart_best_practices/custom_resource_definitions/
+                                    type: boolean
+                                type: object
+                              wait:
+                                description: |-
+                                  wait blocks until all Pods, PVCs, Services, and the minimum number of Pods of a Deployment, StatefulSet, or ReplicaSet
+                                  are in a ready state before marking the release as successful. It will wait for as long as --timeout
+                                type: boolean
+                              waitForJobs:
+                                description: |-
+                                  waitForJobs blocks until all Jobs complete before marking the release as successful when --wait is enabled.
+                                  It will wait for as long as --timeout
+                                type: boolean
+                            type: object
+                          name:
+                            description: name is the chart release.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          namespace:
+                            default: default
+                            description: |-
+                              namespace is the namespace the release will be installed in.
+                              It will default to "default" if not provided.
+                            minLength: 1
+                            type: string
+                          template:
+                            description: template is a reference to a Template object located in the same namespace.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          templateChain:
+                            description: |-
+                              templateChain defines the ServiceTemplateChain object that will be used to deploy the service
+                              along with desired ServiceTemplate version.
+                            minLength: 1
+                            type: string
+                          values:
+                            description: |-
+                              values is the helm values to be passed to the chart used by the template.
+                              The string type is used in order to allow for templating.
+                            minLength: 1
+                            type: string
+                          valuesFrom:
+                            description: valuesFrom can reference a ConfigMap or Secret containing helm values.
+                            items:
+                              description: |-
+                                ValuesFrom is the source of the values to pass to the ServiceTemplate. The source
+                                can be a ConfigMap or a Secret located in the same namespace as the ServiceSet.
+                              properties:
+                                kind:
+                                  description: kind is the kind of the source.
+                                  enum:
+                                    - ConfigMap
+                                    - Secret
+                                  type: string
+                                name:
+                                  description: name is the name of the source.
+                                  minLength: 1
+                                  type: string
+                              required:
+                                - kind
+                                - name
+                              type: object
+                            minItems: 0
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          version:
+                            description: version is the version of the service template.
+                            minLength: 1
+                            type: string
+                        required:
+                          - name
+                          - template
+                        type: object
+                      minItems: 0
+                      type: array
+                      x-kubernetes-list-map-keys:
+                        - name
+                        - namespace
+                      x-kubernetes-list-type: map
                   type: object
               type: object
             status:

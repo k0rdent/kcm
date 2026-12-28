@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // Builder is a builder for ServiceSet objects.
@@ -33,10 +34,10 @@ type Builder struct {
 	ServiceSet *kcmv1.ServiceSet
 
 	// ClusterDeployment is the related ClusterDeployment
-	ClusterDeployment *kcmv1.ClusterDeployment
+	ClusterDeployment *kcmv2.ClusterDeployment
 
 	// MultiClusterService is the related MultiClusterService if any
-	MultiClusterService *kcmv1.MultiClusterService
+	MultiClusterService *kcmv2.MultiClusterService
 
 	// Selector is the selector used to extract labels for the ServiceSet
 	Selector *metav1.LabelSelector
@@ -46,7 +47,7 @@ type Builder struct {
 }
 
 // NewBuilder returns a new Builder with mandatory parameters set.
-func NewBuilder(clusterDeployment *kcmv1.ClusterDeployment, serviceSet *kcmv1.ServiceSet, selector *metav1.LabelSelector) *Builder {
+func NewBuilder(clusterDeployment *kcmv2.ClusterDeployment, serviceSet *kcmv1.ServiceSet, selector *metav1.LabelSelector) *Builder {
 	return &Builder{
 		ClusterDeployment: clusterDeployment,
 		ServiceSet:        serviceSet,
@@ -55,7 +56,7 @@ func NewBuilder(clusterDeployment *kcmv1.ClusterDeployment, serviceSet *kcmv1.Se
 }
 
 // WithMultiClusterService sets the related MultiClusterService.
-func (b *Builder) WithMultiClusterService(multiClusterService *kcmv1.MultiClusterService) *Builder {
+func (b *Builder) WithMultiClusterService(multiClusterService *kcmv2.MultiClusterService) *Builder {
 	b.MultiClusterService = multiClusterService
 	return b
 }
@@ -70,9 +71,9 @@ func (b *Builder) WithServicesToDeploy(servicesToDeploy []kcmv1.ServiceWithValue
 func (b *Builder) Build() (*kcmv1.ServiceSet, error) {
 	var ownerReference *metav1.OwnerReference
 	if b.ClusterDeployment != nil {
-		ownerReference = metav1.NewControllerRef(b.ClusterDeployment, kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind))
+		ownerReference = metav1.NewControllerRef(b.ClusterDeployment, kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind))
 	} else {
-		ownerReference = metav1.NewControllerRef(b.MultiClusterService, kcmv1.GroupVersion.WithKind(kcmv1.MultiClusterServiceKind))
+		ownerReference = metav1.NewControllerRef(b.MultiClusterService, kcmv2.GroupVersion.WithKind(kcmv1.MultiClusterServiceKind))
 	}
 
 	b.ServiceSet.OwnerReferences = []metav1.OwnerReference{*ownerReference}
@@ -92,17 +93,14 @@ func (b *Builder) Build() (*kcmv1.ServiceSet, error) {
 	if b.ClusterDeployment != nil {
 		b.ServiceSet.Spec.Cluster = b.ClusterDeployment.Name
 		b.ServiceSet.Spec.Reconciliation = b.ClusterDeployment.Spec.ServiceSpec.Reconciliation
-		providerConfig, err = StateManagementProviderConfigFromServiceSpec(b.ClusterDeployment.Spec.ServiceSpec)
+		providerConfig = StateManagementProviderConfigFromServiceSpec(b.ClusterDeployment.Spec.ServiceSpec)
 	}
 	// the ServiceSet of a MultiClusterService carries the services of the
 	// MultiClusterService only, so its own spec decides whether they are paused
 	if b.MultiClusterService != nil {
 		b.ServiceSet.Spec.Reconciliation = b.MultiClusterService.Spec.ServiceSpec.Reconciliation
-		providerConfig, err = StateManagementProviderConfigFromServiceSpec(b.MultiClusterService.Spec.ServiceSpec)
+		providerConfig = StateManagementProviderConfigFromServiceSpec(b.MultiClusterService.Spec.ServiceSpec)
 		b.ServiceSet.Spec.MultiClusterService = b.MultiClusterService.Name
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to convert ServiceSpec to ProviderConfig: %w", err)
 	}
 	b.ServiceSet.Spec.Provider = providerConfig
 	b.ServiceSet.Spec.Provider.SelfManagement = b.ClusterDeployment == nil

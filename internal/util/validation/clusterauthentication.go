@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	authutil "github.com/K0rdent/kcm/internal/util/auth"
 )
 
@@ -65,5 +66,5 @@ func toAPIServerAuthConfig(authConf *apiserverv1.AuthenticationConfiguration) (*
 }
 
 func ClusterAuthenticationDeletionAllowed(ctx context.Context, mgmtClient client.Client, clAuth *kcmv1.ClusterAuthentication) error {
-	return deletionAllowedIfUnreferenced(ctx, mgmtClient, clAuth, kcmv1.ClusterDeploymentAuthenticationIndexKey, "ClusterAuthentication")
+	return deletionAllowedIfUnreferenced(ctx, mgmtClient, clAuth, kcmv2.ClusterDeploymentAuthenticationIndexKey, "ClusterAuthentication")
 }

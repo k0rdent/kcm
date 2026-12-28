@@ -63,6 +63,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/internal/controller/rbac"
 	"github.com/K0rdent/kcm/internal/helm"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
@@ -191,11 +192,11 @@ func (*fakeHelmActor) DownloadChartFromArtifact(_ context.Context, _ *fluxmeta.A
 	}, nil
 }
 
-func (*fakeHelmActor) InitializeConfiguration(_ *kcmv1.ClusterDeployment, _ action.DebugLog) (*action.Configuration, error) {
+func (*fakeHelmActor) InitializeConfiguration(_ *kcmv2.ClusterDeployment, _ action.DebugLog) (*action.Configuration, error) {
 	return &action.Configuration{}, nil
 }
 
-func (*fakeHelmActor) EnsureReleaseWithValues(_ context.Context, _ *action.Configuration, _ *chart.Chart, _ *kcmv1.ClusterDeployment) error {
+func (*fakeHelmActor) EnsureReleaseWithValues(_ context.Context, _ *action.Configuration, _ *chart.Chart, _ *kcmv2.ClusterDeployment) error {
 	return nil
 }
 
@@ -299,13 +300,13 @@ func (tc *cldTestCase) ensureClusterAuditPolicy(namespace string) *kcmv1.Cluster
 
 // ensureClusterDeployment creates a ClusterDeployment with the given spec overrides.
 // Returns the created ClusterDeployment.
-func (tc *cldTestCase) ensureClusterDeployment(namespace, clusterTemplateName, credentialName, clAuthName, auditPolicyName string) *kcmv1.ClusterDeployment {
+func (tc *cldTestCase) ensureClusterDeployment(namespace, clusterTemplateName, credentialName, clAuthName, auditPolicyName string) *kcmv2.ClusterDeployment {
 	GinkgoHelper()
 
-	cld := &kcmv1.ClusterDeployment{
+	cld := &kcmv2.ClusterDeployment{
 		GenerateName: "test-cluster-deployment-",
 		Namespace:    namespace,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Template:    clusterTemplateName,
 			Credential:  credentialName,
 			ClusterAuth: clAuthName,
@@ -358,7 +359,7 @@ func (tc *cldTestCase) testClusterDeploymentReconciliation(reconciler *ClusterDe
 	var (
 		err    error
 		result ctrl.Result
-		cld    = &kcmv1.ClusterDeployment{}
+		cld    = &kcmv2.ClusterDeployment{}
 	)
 
 	By("First reconciliation, should add finalizer", func() {
@@ -633,7 +634,7 @@ func (tc *cldTestCase) testClusterDeploymentReconciliation(reconciler *ClusterDe
 				g.Expect(cds.Labels).To(HaveKeyWithValue(kcmv1.KCMManagedLabelKey, kcmv1.KCMManagedLabelValue))
 				g.Expect(cds.Finalizers).To(ContainElement(kcmv1.ClusterDataSourceFinalizer))
 				g.Expect(cds.OwnerReferences).To(ContainElement(SatisfyAll(
-					HaveField("APIVersion", "k0rdent.mirantis.com/v1beta1"),
+					HaveField("APIVersion", "k0rdent.mirantis.com/v1beta2"),
 					HaveField("Kind", "ClusterDeployment"),
 					HaveField("Name", cld.Name),
 				)))
@@ -712,7 +713,7 @@ func (tc *cldTestCase) testClusterDeploymentReconciliation(reconciler *ClusterDe
 			g.Expect(mgrClient.Get(ctx, crclient.ObjectKeyFromObject(cld), hr)).NotTo(HaveOccurred())
 			g.Expect(hr.Labels).To(HaveKeyWithValue(kcmv1.KCMManagedLabelKey, kcmv1.KCMManagedLabelValue))
 			g.Expect(hr.OwnerReferences).To(ContainElement(SatisfyAll(
-				HaveField("APIVersion", "k0rdent.mirantis.com/v1beta1"),
+				HaveField("APIVersion", "k0rdent.mirantis.com/v1beta2"),
 				HaveField("Kind", "ClusterDeployment"),
 				HaveField("Name", cld.Name),
 			)))
@@ -875,7 +876,7 @@ func (tc *cldTestCase) testClusterDeploymentCleanup(reconciler *ClusterDeploymen
 	var (
 		err    error
 		result ctrl.Result
-		cld    = &kcmv1.ClusterDeployment{}
+		cld    = &kcmv2.ClusterDeployment{}
 	)
 
 	if tc.isDisabledValidationWH {
@@ -1451,11 +1452,11 @@ var _ = Describe("ClusterDeployment Controller", Ordered, func() {
 		By("running setServicesCondition and asserting ready does not exceed total", func() {
 			ssCD := serviceSetCommon("cd", "")
 			ssCD.Status.Services = deployedState
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Name:      clusterName,
 				Namespace: namespace.Name,
-				Spec: kcmv1.ClusterDeploymentSpec{
-					ServiceSpec: kcmv1.ServiceSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
+					ServiceSpec: kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{Namespace: "ns-shared", Name: "svc-shared", Template: "tmpl-shared"},
 						},
@@ -1481,7 +1482,7 @@ func deleteClusterDeployment(cldName types.NamespacedName) {
 	GinkgoHelper()
 
 	By("deleting the ClusterDeployment", func() {
-		cld := &kcmv1.ClusterDeployment{}
+		cld := &kcmv2.ClusterDeployment{}
 		err := k8sClient.Get(ctx, cldName, cld)
 		if apierrors.IsNotFound(err) {
 			return
@@ -1972,11 +1973,11 @@ func Test_updateServices_k8sConstraint(t *testing.T) {
 			Status: kcmv1.ServiceTemplateStatus{KubernetesConstraint: constraint},
 		}
 	}
-	cd := func() *kcmv1.ClusterDeployment {
-		return &kcmv1.ClusterDeployment{
+	cd := func() *kcmv2.ClusterDeployment {
+		return &kcmv2.ClusterDeployment{
 			Namespace: namespace, Name: cdName,
-			Spec: kcmv1.ClusterDeploymentSpec{
-				ServiceSpec: kcmv1.ServiceSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
+				ServiceSpec: kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{{Template: svcTplName, Name: "svc", Namespace: "svc-ns"}},
 				},
 			},
@@ -2149,10 +2150,10 @@ func Test_validateDeployOnce_k8sConstraint(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Namespace: namespace, Name: "test-cd",
-				Spec: kcmv1.ClusterDeploymentSpec{
-					ServiceSpec: kcmv1.ServiceSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
+					ServiceSpec: kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{{Template: svcTplName, Name: "svc", Namespace: "svc-ns"}},
 					},
 				},
@@ -2201,10 +2202,10 @@ func Test_updateCluster_k8sVersionSetAfterValidation(t *testing.T) {
 		svcTplName = "test-svc-tpl"
 	)
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: "test-cd",
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Services: []kcmv1.Service{{Template: svcTplName, Name: "svc", Namespace: "svc-ns"}},
 			},
 		},
@@ -2313,10 +2314,10 @@ func Test_updateServices_k8sConstraintOnUpgradeChain(t *testing.T) {
 				})
 			}
 
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Namespace: namespace, Name: cdName,
-				Spec: kcmv1.ClusterDeploymentSpec{
-					ServiceSpec: kcmv1.ServiceSpec{Services: services},
+				Spec: kcmv2.ClusterDeploymentSpec{
+					ServiceSpec: kcmv2.ServiceSpec{Services: services},
 				},
 				// What the chain hops are measured against.
 				Status: kcmv1.ClusterDeploymentStatus{KubernetesVersion: "v1.32.8"},
@@ -2433,10 +2434,10 @@ func Test_updateServices_k8sConstraintOnUnchangedServiceSet(t *testing.T) {
 		}
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{Services: []kcmv1.Service{{
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Services: []kcmv1.Service{{
 				Template: "tpl-c", TemplateChain: chainName, Name: svcName, Namespace: svcNs,
 			}}},
 		},
@@ -2528,10 +2529,10 @@ func Test_updateServices_k8sConstraintUnreadableOnUpgradeChain(t *testing.T) {
 		}
 	}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{Services: []kcmv1.Service{{
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Services: []kcmv1.Service{{
 				Template: "tpl-c", TemplateChain: chainName, Name: svcName, Namespace: svcNs,
 			}}},
 		},
@@ -2744,7 +2745,7 @@ func Test_detectHelmChartNameChange(t *testing.T) {
 			}
 			c := clientBuilder.Build()
 
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Name:      cdName,
 				Namespace: cdNamespace,
 			}
@@ -2813,7 +2814,7 @@ func Test_fillClusterAuditPolicyValues(t *testing.T) {
 			name: "audit nil - policyRef removed but other audit values preserved",
 			scope: &clusterScope{
 				audit: nil,
-				cd:    &kcmv1.ClusterDeployment{Name: cdName},
+				cd:    &kcmv2.ClusterDeployment{Name: cdName},
 			},
 			values: map[string]any{
 				"audit": map[string]any{
@@ -2831,7 +2832,7 @@ func Test_fillClusterAuditPolicyValues(t *testing.T) {
 			name: "audit.policy nil - policyRef removed but other audit values preserved",
 			scope: &clusterScope{
 				audit: &auditConfig{policy: nil},
-				cd:    &kcmv1.ClusterDeployment{Name: cdName},
+				cd:    &kcmv2.ClusterDeployment{Name: cdName},
 			},
 			values: map[string]any{
 				"audit": map[string]any{
@@ -2849,7 +2850,7 @@ func Test_fillClusterAuditPolicyValues(t *testing.T) {
 			name: "audit nil - no audit key in values, nothing happens",
 			scope: &clusterScope{
 				audit: nil,
-				cd:    &kcmv1.ClusterDeployment{Name: cdName},
+				cd:    &kcmv2.ClusterDeployment{Name: cdName},
 			},
 			values:         map[string]any{"foo": "bar"},
 			expectedValues: map[string]any{"foo": "bar"},
@@ -2858,7 +2859,7 @@ func Test_fillClusterAuditPolicyValues(t *testing.T) {
 			name: "audit with policy - policyRef is set, existing audit values preserved",
 			scope: &clusterScope{
 				audit: &auditConfig{policy: &auditv1.Policy{}, hash: "abc123"},
-				cd:    &kcmv1.ClusterDeployment{Name: cdName},
+				cd:    &kcmv2.ClusterDeployment{Name: cdName},
 			},
 			values: map[string]any{
 				"audit": map[string]any{
@@ -2880,7 +2881,7 @@ func Test_fillClusterAuditPolicyValues(t *testing.T) {
 			name: "audit with policy - no existing audit key, audit map created",
 			scope: &clusterScope{
 				audit: &auditConfig{policy: &auditv1.Policy{}, hash: "def456"},
-				cd:    &kcmv1.ClusterDeployment{Name: cdName},
+				cd:    &kcmv2.ClusterDeployment{Name: cdName},
 			},
 			values: map[string]any{},
 			expectedValues: map[string]any{
@@ -2987,7 +2988,7 @@ func Test_getClusterScope(t *testing.T) {
 
 	tests := []struct {
 		name                   string
-		cd                     *kcmv1.ClusterDeployment
+		cd                     *kcmv2.ClusterDeployment
 		objects                []crclient.Object
 		isDisabledValidationWH bool
 		expectErrMsg           string
@@ -2996,9 +2997,9 @@ func Test_getClusterScope(t *testing.T) {
 	}{
 		{
 			name: "missing credential sets CredentialReady=False and persists status",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{Credential: credName},
+				Spec: kcmv2.ClusterDeploymentSpec{Credential: credName},
 			},
 			objects:               nil,
 			expectErrMsg:          fmt.Sprintf("failed to get Credential %s/%s: credentials.k0rdent.mirantis.com \"%s\" not found", namespace, credName, credName),
@@ -3007,9 +3008,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "missing DataSource sets DataSourceReady=False and persists status",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential: credName,
 					DataSource: dsName,
 				},
@@ -3021,9 +3022,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "missing ClusterAuthentication sets ClusterAuthenticationReady=False and persists status",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential:  credName,
 					ClusterAuth: authName,
 				},
@@ -3035,9 +3036,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "invalid ClusterAuthentication with disabled webhook sets ClusterAuthentication=False and returns errNoRetrigger",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential:  credName,
 					ClusterAuth: authName,
 				},
@@ -3050,9 +3051,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "missing ClusterAuditPolicy sets ClusterAuditPolicyReady=False and persists status",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential:  credName,
 					AuditPolicy: auditName,
 				},
@@ -3064,9 +3065,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "invalid ClusterAuditPolicy with disabled webhook sets ClusterAuditPolicyReady=False and returns errNoRetrigger",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential:  credName,
 					AuditPolicy: auditName,
 				},
@@ -3081,9 +3082,9 @@ func Test_getClusterScope(t *testing.T) {
 			// the condition is owned by revokeRBACPolicy, which reports the dangling name only
 			// once it knows nothing is left granted in the child cluster
 			name: "missing RBACPolicy does not fail the scope",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential: credName,
 					RBACPolicy: rbacPolicyName,
 				},
@@ -3092,9 +3093,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "invalid RBACPolicy with disabled webhook sets RBACPolicyReady=False and returns errNoRetrigger",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential: credName,
 					RBACPolicy: rbacPolicyName,
 				},
@@ -3107,9 +3108,9 @@ func Test_getClusterScope(t *testing.T) {
 		},
 		{
 			name: "all references exist returns scope successfully",
-			cd: &kcmv1.ClusterDeployment{
+			cd: &kcmv2.ClusterDeployment{
 				Name: "test-cd", Namespace: namespace,
-				Spec: kcmv1.ClusterDeploymentSpec{
+				Spec: kcmv2.ClusterDeploymentSpec{
 					Credential:  credName,
 					DataSource:  dsName,
 					ClusterAuth: authName,
@@ -3130,7 +3131,7 @@ func Test_getClusterScope(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(testscheme.Scheme).
 				WithObjects(objects...).
-				WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+				WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 				Build()
 
 			r := &ClusterDeploymentReconciler{
@@ -3138,7 +3139,7 @@ func Test_getClusterScope(t *testing.T) {
 				IsDisabledValidationWH: tt.isDisabledValidationWH,
 			}
 
-			cd := &kcmv1.ClusterDeployment{}
+			cd := &kcmv2.ClusterDeployment{}
 			if err := c.Get(t.Context(), crclient.ObjectKeyFromObject(tt.cd), cd); err != nil {
 				t.Fatalf("failed to get ClusterDeployment: %v", err)
 			}
@@ -3185,9 +3186,9 @@ func Test_getClusterScope(t *testing.T) {
 
 	t.Run("an RBACPolicy failure before the sync reports the failure and keeps the grant marker", func(t *testing.T) {
 		g := NewWithT(t)
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "test-cd", Namespace: namespace,
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				Credential: credName,
 				RBACPolicy: rbacPolicyName,
 			},
@@ -3203,7 +3204,7 @@ func Test_getClusterScope(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithObjects(cd.DeepCopy(), baseCred, invalidRBACPolicy).
-			WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+			WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 			Build()
 		r := &ClusterDeploymentReconciler{MgmtClient: c, IsDisabledValidationWH: true}
 
@@ -3221,10 +3222,10 @@ func Test_getClusterScope(t *testing.T) {
 func Test_ensureRBACPolicy(t *testing.T) {
 	const namespace = "test-ns"
 
-	newCD := func(rbacPolicy, clusterAuth string) *kcmv1.ClusterDeployment {
-		return &kcmv1.ClusterDeployment{
+	newCD := func(rbacPolicy, clusterAuth string) *kcmv2.ClusterDeployment {
+		return &kcmv2.ClusterDeployment{
 			Name: "test-cd", Namespace: namespace,
-			Spec: kcmv1.ClusterDeploymentSpec{
+			Spec: kcmv2.ClusterDeploymentSpec{
 				RBACPolicy:  rbacPolicy,
 				ClusterAuth: clusterAuth,
 			},
@@ -3246,10 +3247,10 @@ func Test_ensureRBACPolicy(t *testing.T) {
 
 	// The ClusterDeployment is always in the management client: markRBACGranted persists
 	// status.rbacPolicy.grant there before anything is written to the child cluster.
-	mgmtClient := func(cd *kcmv1.ClusterDeployment, objs ...crclient.Object) crclient.WithWatch {
+	mgmtClient := func(cd *kcmv2.ClusterDeployment, objs ...crclient.Object) crclient.WithWatch {
 		return fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
-			WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+			WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 			WithObjects(append(objs, cd)...).
 			Build()
 	}
@@ -3713,7 +3714,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 		// The reconcile's own status write never landed and the process restarted: re-read the
 		// ClusterDeployment as the new one would, keeping only what reached the API server, and
 		// revoke through a reconciler with none of the first one's in-memory state.
-		restarted := &kcmv1.ClusterDeployment{}
+		restarted := &kcmv2.ClusterDeployment{}
 		g.Expect(mgmtCl.Get(t.Context(), crclient.ObjectKeyFromObject(cd), restarted)).To(Succeed())
 		g.Expect(meta.FindStatusCondition(restarted.Status.Conditions, kcmv1.RBACPolicyReadyCondition)).To(BeNil())
 		g.Expect(rbacGranted(restarted)).To(BeTrue()) // written before the sync, so it survived
@@ -3906,7 +3907,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 				return
 			}
 			seen = true
-			stored := &kcmv1.ClusterDeployment{}
+			stored := &kcmv2.ClusterDeployment{}
 			if err := mgmtCl.Get(ctx, crclient.ObjectKeyFromObject(cd), stored); err == nil {
 				grantedAtFirstWrite = rbacGranted(stored)
 			}
@@ -3943,7 +3944,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 		cd.UID = "unrecordable-cd-uid"
 		mgmtCl := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
-			WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+			WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 			WithObjects(cd, capiCluster(cd.Name), kubeconfigSecret(cd.Name)).
 			WithInterceptorFuncs(interceptor.Funcs{
 				SubResourcePatch: func(context.Context, crclient.Client, string, crclient.Object, crclient.Patch, ...crclient.SubResourcePatchOption) error {
@@ -4291,7 +4292,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 		g.Expect(cd.Status.RBACPolicyGrant).To(Equal(kcmv1.RBACPolicyGrantedState)) //nolint:staticcheck // legacy marker under test
 
 		// persisted on its own, ahead of the end-of-reconcile status update
-		stored := &kcmv1.ClusterDeployment{}
+		stored := &kcmv2.ClusterDeployment{}
 		g.Expect(mgmtCl.Get(t.Context(), crclient.ObjectKeyFromObject(cd), stored)).To(Succeed())
 		g.Expect(stored.Status.RBACPolicy.Grant).To(Equal(kcmv1.RBACPolicyGrantedState))
 		g.Expect(stored.Status.RBACPolicyGrant).To(Equal(kcmv1.RBACPolicyGrantedState)) //nolint:staticcheck // legacy marker under test
@@ -4311,7 +4312,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 
 		_, err := r.ensureRBACPolicy(t.Context(), &clusterScope{cd: cd, rgnClient: mgmtCl, rbacPolicy: policy})
 		g.Expect(err).To(Succeed())
-		stored := &kcmv1.ClusterDeployment{}
+		stored := &kcmv2.ClusterDeployment{}
 		g.Expect(mgmtCl.Get(t.Context(), crclient.ObjectKeyFromObject(cd), stored)).To(Succeed())
 		g.Expect(stored.Status.RBACPolicy.Grant).To(Equal(kcmv1.RBACPolicyGrantedState))
 		g.Expect(stored.Status.RBACPolicyGrant).To(Equal(kcmv1.RBACPolicyGrantedState)) //nolint:staticcheck // legacy marker under test
@@ -4401,7 +4402,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 		// no kubeconfig Secret, and the CAPI Cluster lookup fails
 		mgmtCl := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
-			WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+			WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 			WithObjects(cd).
 			WithInterceptorFuncs(interceptor.Funcs{
 				Get: func(ctx context.Context, cl crclient.WithWatch, key crclient.ObjectKey, obj crclient.Object, opts ...crclient.GetOption) error {
@@ -4461,7 +4462,7 @@ func Test_ensureRBACPolicy(t *testing.T) {
 			}
 			mgmtCl := fake.NewClientBuilder().
 				WithScheme(testscheme.Scheme).
-				WithStatusSubresource(&kcmv1.ClusterDeployment{}).
+				WithStatusSubresource(&kcmv2.ClusterDeployment{}).
 				WithObjects(objs...).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Get: func(ctx context.Context, cl crclient.WithWatch, key crclient.ObjectKey, obj crclient.Object, opts ...crclient.GetOption) error {
@@ -4965,7 +4966,7 @@ func Test_ensureAuthConfigSecret(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Name:      cdName,
 				Namespace: cdNamespace,
 			}
@@ -5126,7 +5127,7 @@ func Test_ensureAuditPolicyConfigMap(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cd := &kcmv1.ClusterDeployment{
+			cd := &kcmv2.ClusterDeployment{
 				Name:      cdName,
 				Namespace: cdNamespace,
 			}
@@ -5393,7 +5394,7 @@ func Test_releaseProviderCluster(t *testing.T) {
 
 			r := &ClusterDeploymentReconciler{MgmtClient: c}
 			scope := &clusterScope{
-				cd:        &kcmv1.ClusterDeployment{Name: cdName, Namespace: cdNs},
+				cd:        &kcmv2.ClusterDeployment{Name: cdName, Namespace: cdNs},
 				rgnClient: c,
 			}
 
@@ -5431,9 +5432,9 @@ func Test_releaseProviderCluster(t *testing.T) {
 
 func Test_onlyRBACSyncTimesChanged(t *testing.T) {
 	t1, t2 := metav1.NewTime(time.Unix(1000, 0)), metav1.NewTime(time.Unix(2000, 0))
-	base := &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns", ResourceVersion: "1"}
+	base := &kcmv2.ClusterDeployment{Name: "cd", Namespace: "ns", ResourceVersion: "1"}
 	base.Status.RBACPolicy = kcmv1.RBACPolicyStatus{Grant: kcmv1.RBACPolicyGrantedState, LastAppliedTime: &t1, LastSyncTime: &t1}
-	resynced := func(mutate func(*kcmv1.ClusterDeployment)) *kcmv1.ClusterDeployment {
+	resynced := func(mutate func(*kcmv2.ClusterDeployment)) *kcmv2.ClusterDeployment {
 		cd := base.DeepCopy()
 		cd.ResourceVersion = "2"
 		cd.Status.RBACPolicy.LastAppliedTime = &t2
@@ -5446,23 +5447,23 @@ func Test_onlyRBACSyncTimesChanged(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		new  *kcmv1.ClusterDeployment
+		new  *kcmv2.ClusterDeployment
 		want bool
 	}{
 		{name: "a periodic resync's status write is dropped", new: resynced(nil), want: true},
-		{name: "a failed attempt refreshing only lastSyncTime is dropped", new: func() *kcmv1.ClusterDeployment {
+		{name: "a failed attempt refreshing only lastSyncTime is dropped", new: func() *kcmv2.ClusterDeployment {
 			cd := base.DeepCopy()
 			cd.ResourceVersion = "2"
 			cd.Status.RBACPolicy.LastSyncTime = &t2
 			return cd
 		}(), want: true},
-		{name: "a write that changes something else as well is kept", new: resynced(func(cd *kcmv1.ClusterDeployment) {
+		{name: "a write that changes something else as well is kept", new: resynced(func(cd *kcmv2.ClusterDeployment) {
 			cd.Status.Conditions = []metav1.Condition{{Type: kcmv1.ReadyCondition, Status: metav1.ConditionFalse}}
 		}), want: false},
-		{name: "a resync request is kept", new: resynced(func(cd *kcmv1.ClusterDeployment) {
+		{name: "a resync request is kept", new: resynced(func(cd *kcmv2.ClusterDeployment) {
 			cd.Annotations = map[string]string{kcmv1.RBACPolicyResyncAnnotation: "1"}
 		}), want: false},
-		{name: "an update that leaves the times alone is kept", new: func() *kcmv1.ClusterDeployment {
+		{name: "an update that leaves the times alone is kept", new: func() *kcmv2.ClusterDeployment {
 			cd := base.DeepCopy()
 			cd.ResourceVersion = "2"
 			return cd
@@ -5484,10 +5485,10 @@ func Test_syncServicesReconciliation(t *testing.T) {
 	)
 	pausedCondition := metav1.Condition{Type: kcmv1.PausedCondition, Status: metav1.ConditionTrue, Reason: kcmv1.PausedReason}
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: cdName, Generation: 3,
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
 		},
 	}
 	ownServiceSet := &kcmv1.ServiceSet{
@@ -5543,12 +5544,12 @@ func Test_Reconcile_syncsServicesReconciliationWithoutClusterScope(t *testing.T)
 	pausedCondition := metav1.Condition{Type: kcmv1.PausedCondition, Status: metav1.ConditionTrue, Reason: kcmv1.PausedReason}
 
 	// a ClusterAuthentication that does not exist keeps the cluster scope from being built
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: cdName, Generation: 2,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Credential:  "cred",
 			ClusterAuth: "missing",
-			ServiceSpec: kcmv1.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
 		},
 	}
 	cred := &kcmv1.Credential{Namespace: namespace, Name: "cred"}
@@ -5561,7 +5562,7 @@ func Test_Reconcile_syncsServicesReconciliationWithoutClusterScope(t *testing.T)
 	c := fake.NewClientBuilder().
 		WithScheme(testscheme.Scheme).
 		WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, cd, cred, ownServiceSet).
-		WithStatusSubresource(&kcmv1.ClusterDeployment{}, &kcmv1.ServiceSet{}).
+		WithStatusSubresource(&kcmv2.ClusterDeployment{}, &kcmv1.ServiceSet{}).
 		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
 		Build()
 	r := &ClusterDeploymentReconciler{MgmtClient: c}
@@ -5575,7 +5576,7 @@ func Test_Reconcile_syncsServicesReconciliationWithoutClusterScope(t *testing.T)
 	g.Expect(gotServiceSet.Spec.Reconciliation).To(Equal(kcmv1.ServicesReconciliationPaused),
 		"the pause must reach the ServiceSet even though the cluster scope cannot be built")
 
-	gotCD := new(kcmv1.ClusterDeployment)
+	gotCD := new(kcmv2.ClusterDeployment)
 	g.Expect(c.Get(t.Context(), crclient.ObjectKeyFromObject(cd), gotCD)).To(Succeed())
 	cond := meta.FindStatusCondition(gotCD.Status.Conditions, kcmv1.ServicesPausedCondition)
 	g.Expect(cond).NotTo(BeNil(), "the ServicesPaused condition must be persisted on that path too")
@@ -5590,12 +5591,12 @@ func Test_Reconcile_retriesServicesReconciliationOnNonRetriableScopeError(t *tes
 
 	// an invalid ClusterAuditPolicy, with the validation webhook disabled, makes the
 	// scope error non-retriable
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: namespace, Name: cdName,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Credential:  "cred",
 			AuditPolicy: "invalid",
-			ServiceSpec: kcmv1.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
+			ServiceSpec: kcmv2.ServiceSpec{Reconciliation: kcmv1.ServicesReconciliationPaused},
 		},
 	}
 	invalidAuditPolicy := &kcmv1.ClusterAuditPolicy{
@@ -5613,7 +5614,7 @@ func Test_Reconcile_retriesServicesReconciliationOnNonRetriableScopeError(t *tes
 		WithScheme(testscheme.Scheme).
 		WithObjects(&kcmv1.Management{Name: kcmv1.ManagementName}, cd, invalidAuditPolicy, ownServiceSet,
 			&kcmv1.Credential{Namespace: namespace, Name: "cred"}).
-		WithStatusSubresource(&kcmv1.ClusterDeployment{}, &kcmv1.ServiceSet{}).
+		WithStatusSubresource(&kcmv2.ClusterDeployment{}, &kcmv1.ServiceSet{}).
 		WithIndex(&kcmv1.ServiceSet{}, kcmv1.ServiceSetClusterIndexKey, kcmv1.ExtractServiceSetCluster).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(ctx context.Context, cl crclient.WithWatch, obj crclient.Object, patch crclient.Patch, opts ...crclient.PatchOption) error {

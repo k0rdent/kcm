@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // fakeCluster implements clusterInterface for testing Cleanup.
@@ -64,6 +65,7 @@ func newScheme(t *testing.T) *runtime.Scheme {
 	require.NoError(t, helmcontrollerv2.AddToScheme(s))
 	require.NoError(t, sourcev1.AddToScheme(s))
 	require.NoError(t, kcmv1.AddToScheme(s))
+	require.NoError(t, kcmv2.AddToScheme(s))
 	return s
 }
 

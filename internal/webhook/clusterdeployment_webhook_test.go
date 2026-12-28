@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	"github.com/K0rdent/kcm/test/objects/clusterdeployment"
 	"github.com/K0rdent/kcm/test/objects/credential"
 	"github.com/K0rdent/kcm/test/objects/management"
@@ -108,7 +109,7 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 
 	tests := []struct {
 		name              string
-		ClusterDeployment *kcmv1.ClusterDeployment
+		ClusterDeployment *kcmv2.ClusterDeployment
 		existingObjects   []runtime.Object
 		err               string
 		warnings          admission.Warnings
@@ -229,7 +230,7 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 			ClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 			),
 			existingObjects: []runtime.Object{
 				mgmt, cred, providerInterface,
@@ -323,7 +324,7 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 			ClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{
 					Services: []kcmv1.Service{
 						{
 							Template: testSvcTemplate1Name,
@@ -478,7 +479,7 @@ func TestClusterDeploymentValidateCreate(t *testing.T) {
 			ClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 			),
 			existingObjects: []runtime.Object{
 				mgmt,
@@ -535,8 +536,8 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 
 	tests := []struct {
 		name                      string
-		oldClusterDeployment      *kcmv1.ClusterDeployment
-		newClusterDeployment      *kcmv1.ClusterDeployment
+		oldClusterDeployment      *kcmv2.ClusterDeployment
+		newClusterDeployment      *kcmv2.ClusterDeployment
 		existingObjects           []runtime.Object
 		skipUpgradePathValidation bool
 		err                       string
@@ -570,7 +571,7 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			newClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 			),
 			existingObjects: []runtime.Object{
 				mgmt, cred, providerInterface,
@@ -591,13 +592,13 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			oldClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 			),
-			newClusterDeployment: func() *kcmv1.ClusterDeployment {
+			newClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 				)
 				cd.Labels = map[string]string{"foo": "bar"}
 				return cd
@@ -617,22 +618,22 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			// (e.g. to remove its finalizer); that update must not be rejected
 			// because of reload set before this validation shipped.
 			name: "should not fail when reload is true and the object is being deleted",
-			oldClusterDeployment: func() *kcmv1.ClusterDeployment {
+			oldClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 				)
 				now := metav1.Now()
 				cd.DeletionTimestamp = &now
 				cd.Finalizers = []string{"some.finalizer/kcm"}
 				return cd
 			}(),
-			newClusterDeployment: func() *kcmv1.ClusterDeployment {
+			newClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{Reload: true}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}),
 				)
 				now := metav1.Now()
 				cd.DeletionTimestamp = &now
@@ -1244,7 +1245,7 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			newClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 			),
 			existingObjects: []runtime.Object{
 				mgmt, cred, providerInterface,
@@ -1270,13 +1271,13 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			oldClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 			),
-			newClusterDeployment: func() *kcmv1.ClusterDeployment {
+			newClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 				)
 				cd.Labels = map[string]string{"foo": "bar"}
 				return cd
@@ -1304,14 +1305,14 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			oldClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{
 					Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`[]`)}},
 				}),
 			),
 			newClusterDeployment: clusterdeployment.NewClusterDeployment(
 				clusterdeployment.WithClusterTemplate(testTemplateName),
 				clusterdeployment.WithCredential(testCredentialName),
-				clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+				clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 			),
 			existingObjects: []runtime.Object{
 				mgmt, cred, providerInterface,
@@ -1334,22 +1335,22 @@ func TestClusterDeploymentValidateUpdate(t *testing.T) {
 			// because of a syncMode set before this validation shipped.
 			name:                      "should not fail when syncMode is ContinuousWithDriftDetection and the object is being deleted",
 			skipUpgradePathValidation: true,
-			oldClusterDeployment: func() *kcmv1.ClusterDeployment {
+			oldClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 				)
 				now := metav1.Now()
 				cd.DeletionTimestamp = &now
 				cd.Finalizers = []string{"some.finalizer/kcm"}
 				return cd
 			}(),
-			newClusterDeployment: func() *kcmv1.ClusterDeployment {
+			newClusterDeployment: func() *kcmv2.ClusterDeployment {
 				cd := clusterdeployment.NewClusterDeployment(
 					clusterdeployment.WithClusterTemplate(testTemplateName),
 					clusterdeployment.WithCredential(testCredentialName),
-					clusterdeployment.WithServiceSpec(kcmv1.ServiceSpec{SyncMode: "ContinuousWithDriftDetection"}), //nolint:staticcheck
+					clusterdeployment.WithServiceSpec(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}}),
 				)
 				now := metav1.Now()
 				cd.DeletionTimestamp = &now
@@ -1403,7 +1404,7 @@ func TestClusterDeploymentDelete(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		cld             *kcmv1.ClusterDeployment
+		cld             *kcmv2.ClusterDeployment
 		existingObjects []runtime.Object
 		err             string
 	}{
@@ -1453,8 +1454,8 @@ func TestClusterDeploymentDefault(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		input           *kcmv1.ClusterDeployment
-		output          *kcmv1.ClusterDeployment
+		input           *kcmv2.ClusterDeployment
+		output          *kcmv2.ClusterDeployment
 		existingObjects []runtime.Object
 		err             string
 	}{

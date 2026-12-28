@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func TestIsPaused(t *testing.T) {
@@ -115,8 +116,8 @@ func TestSetServicesPausedCondition(t *testing.T) {
 
 func TestBuilderReconciliation(t *testing.T) {
 	selector := &metav1.LabelSelector{}
-	cd := &kcmv1.ClusterDeployment{Name: "cd", Namespace: "ns"}
-	mcs := &kcmv1.MultiClusterService{Name: "mcs"}
+	cd := &kcmv2.ClusterDeployment{Name: "cd", Namespace: "ns"}
+	mcs := &kcmv2.MultiClusterService{Name: "mcs"}
 
 	t.Run("ClusterDeployment", func(t *testing.T) {
 		pausedCD := cd.DeepCopy()

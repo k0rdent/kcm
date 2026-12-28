@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // The KSM-207 shape: a three-deep dependsOn chain inside one MultiClusterService,
@@ -60,11 +61,11 @@ func depChainTemplate(name, version string) *kcmv1.ServiceTemplate {
 	}
 }
 
-func depChainMCS(catalogTemplate, authAPITemplate string) *kcmv1.MultiClusterService {
-	return &kcmv1.MultiClusterService{
+func depChainMCS(catalogTemplate, authAPITemplate string) *kcmv2.MultiClusterService {
+	return &kcmv2.MultiClusterService{
 		Name: "kacs-mothership-auth-api",
-		Spec: kcmv1.MultiClusterServiceSpec{
-			ServiceSpec: kcmv1.ServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{
 				Provider: kcmv1.StateManagementProviderConfig{
 					Name:           "ksm-projectsveltos",
 					SelfManagement: true,
@@ -100,6 +101,7 @@ func newDepChainHarness(t *testing.T) *depChainHarness {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(kcmv1.AddToScheme(scheme))
+	utilruntime.Must(kcmv2.AddToScheme(scheme))
 
 	mcs := depChainMCS(catalogOld, authAPIOld)
 	provider := &kcmv1.StateManagementProvider{
@@ -137,7 +139,7 @@ func newDepChainHarness(t *testing.T) *depChainHarness {
 // reconcile runs one MultiClusterService reconcile of the ServiceSet, then one
 // adapter status collection. The collector models the adapter contract stated in
 // FilterServiceDependencies' CONDITIONS (5): status converges to spec.
-func (h *depChainHarness) reconcile(mcs *kcmv1.MultiClusterService) {
+func (h *depChainHarness) reconcile(mcs *kcmv2.MultiClusterService) {
 	h.t.Helper()
 
 	serviceSet, op, err := GetServiceSetWithOperation(h.t.Context(), h.cl, OperationRequisites{
@@ -185,7 +187,7 @@ func (h *depChainHarness) templates() map[string]string {
 	return got
 }
 
-func (h *depChainHarness) converge(mcs *kcmv1.MultiClusterService, rounds int) {
+func (h *depChainHarness) converge(mcs *kcmv2.MultiClusterService, rounds int) {
 	h.t.Helper()
 
 	for range rounds {

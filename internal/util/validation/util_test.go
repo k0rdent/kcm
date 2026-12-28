@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -36,14 +37,14 @@ func testDeletionAllowedByClusterDeploymentRef[T any](
 	deletionAllowed func(context.Context, client.Client, *T) error,
 	indexKey string,
 	extractFunc client.IndexerFunc,
-	referencingSpec kcmv1.ClusterDeploymentSpec,
+	referencingSpec kcmv2.ClusterDeploymentSpec,
 ) {
 	t.Helper()
 
 	t.Run("no referencing ClusterDeployments: allowed", func(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
-			WithIndex(&kcmv1.ClusterDeployment{}, indexKey, extractFunc).
+			WithIndex(&kcmv2.ClusterDeployment{}, indexKey, extractFunc).
 			Build()
 
 		if err := deletionAllowed(context.Background(), c, obj); err != nil {
@@ -52,13 +53,13 @@ func testDeletionAllowedByClusterDeploymentRef[T any](
 	})
 
 	t.Run("referenced by a ClusterDeployment: not allowed", func(t *testing.T) {
-		cd := &kcmv1.ClusterDeployment{
+		cd := &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
 			Spec: referencingSpec,
 		}
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
-			WithIndex(&kcmv1.ClusterDeployment{}, indexKey, extractFunc).
+			WithIndex(&kcmv2.ClusterDeployment{}, indexKey, extractFunc).
 			WithObjects(cd).
 			Build()
 

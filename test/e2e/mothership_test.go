@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	kubeutil "github.com/K0rdent/kcm/internal/util/kube"
 	"github.com/K0rdent/kcm/test/e2e/config"
 	"github.com/K0rdent/kcm/test/e2e/flux"
@@ -133,7 +134,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				Skip("Skipping because of https://github.com/k0rdent/kcm/issues/2183")
 				afterEachDeleteFuncs = []func() error{}
 
-				mcs := buildSelfManagementMCS("mcs1", nil, kcmv1.ServiceSpec{})
+				mcs := buildSelfManagementMCS("mcs1", nil, kcmv2.ServiceSpec{})
 				fn := mcse2e.CreateMultiClusterServiceWithDelete(ctx, kc.CrClient, mcs)
 				afterEachDeleteFuncs = append(afterEachDeleteFuncs, fn)
 
@@ -148,7 +149,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				afterEachDeleteFuncs = []func() error{}
 
 				mcs3 := buildSelfManagementMCS("mcs3", []string{"mcs1", "mcs2"},
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "ingress-nginx-4-11-3",
@@ -169,7 +170,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				})
 
 				mcs1 := buildSelfManagementMCS("mcs1", nil,
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "postgres-operator-1-14-0",
@@ -184,7 +185,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				mcse2e.ValidateServiceSet(ctx, kc.CrClient, kubeutil.CurrentNamespace(), nil, mcs1)
 
 				mcs2 := buildSelfManagementMCS("mcs2", nil,
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "external-secrets-0-18-2",
@@ -247,7 +248,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				afterEachDeleteFuncs = []func() error{}
 
 				mcs1 := buildSelfManagementMCS("mcs1", []string{"mcs3"},
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "ingress-nginx-4-11-3",
@@ -268,7 +269,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				})
 
 				mcs2 := buildSelfManagementMCS("mcs2", []string{"mcs3"},
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "postgres-operator-1-14-0",
@@ -289,7 +290,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 				})
 
 				mcs3 := buildSelfManagementMCS("mcs3", nil,
-					kcmv1.ServiceSpec{
+					kcmv2.ServiceSpec{
 						Services: []kcmv1.Service{
 							{
 								Template:  "external-secrets-0-18-2",
@@ -337,7 +338,7 @@ var _ = Context("Mothership Cluster", Label("mothership"), func() {
 	})
 })
 
-func buildSelfManagementMCS(name string, dependsOn []string, serviceSpec kcmv1.ServiceSpec) *kcmv1.MultiClusterService {
+func buildSelfManagementMCS(name string, dependsOn []string, serviceSpec kcmv2.ServiceSpec) *kcmv2.MultiClusterService {
 	mcs := buildMCS(name, map[string]string{
 		kcmv1.K0rdentManagementClusterLabelKey: kcmv1.K0rdentManagementClusterLabelValue,
 	}, dependsOn, serviceSpec)
@@ -345,11 +346,11 @@ func buildSelfManagementMCS(name string, dependsOn []string, serviceSpec kcmv1.S
 	return mcs
 }
 
-func buildMCS(name string, matchLabels map[string]string, dependsOn []string, serviceSpec kcmv1.ServiceSpec) *kcmv1.MultiClusterService {
-	return &kcmv1.MultiClusterService{
+func buildMCS(name string, matchLabels map[string]string, dependsOn []string, serviceSpec kcmv2.ServiceSpec) *kcmv2.MultiClusterService {
+	return &kcmv2.MultiClusterService{
 		Kind: kcmv1.MultiClusterServiceKind,
 		Name: name,
-		Spec: kcmv1.MultiClusterServiceSpec{
+		Spec: kcmv2.MultiClusterServiceSpec{
 			ClusterSelector: metav1.LabelSelector{
 				MatchLabels: matchLabels,
 			},

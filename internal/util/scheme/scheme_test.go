@@ -25,6 +25,7 @@ import (
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func TestGetRegionalScheme(t *testing.T) {
@@ -50,8 +51,8 @@ func TestGetRegionalScheme(t *testing.T) {
 		t.Error("sveltos ClusterProfile should not be registered in plain regional scheme")
 	}
 
-	if _, _, err := s.ObjectKinds(&kcmv1.ClusterDeployment{}); err == nil {
-		t.Error("kcmv1.ClusterDeployment should not be registered in regional scheme (only added at management level)")
+	if _, _, err := s.ObjectKinds(&kcmv2.ClusterDeployment{}); err == nil {
+		t.Error("kcmv2.ClusterDeployment should not be registered in regional scheme (only added at management level)")
 	}
 }
 
@@ -84,7 +85,7 @@ func TestMustGetManagementScheme(t *testing.T) {
 	}{
 		{"corev1.Pod", &corev1.Pod{}},
 		{"clusterapiv1.Cluster", &clusterapiv1.Cluster{}},
-		{"kcmv1.ClusterDeployment", &kcmv1.ClusterDeployment{}},
+		{"kcmv2.ClusterDeployment", &kcmv2.ClusterDeployment{}},
 		{"sourcev1.HelmRepository", &sourcev1.HelmRepository{}},
 		{"helmcontrollerv2.HelmRelease", &helmcontrollerv2.HelmRelease{}},
 	} {

@@ -25,16 +25,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	conditionsutil "github.com/K0rdent/kcm/internal/util/conditions"
 )
 
 const heldTestNS = "k0rdent-apis"
 
-func heldTestMCS(services ...kcmv1.Service) *kcmv1.MultiClusterService {
-	return &kcmv1.MultiClusterService{
+func heldTestMCS(services ...kcmv1.Service) *kcmv2.MultiClusterService {
+	return &kcmv2.MultiClusterService{
 		Name: "kacs-mothership-auth-api", Generation: 6,
-		Spec: kcmv1.MultiClusterServiceSpec{
-			ServiceSpec: kcmv1.ServiceSpec{Services: services},
+		Spec: kcmv2.MultiClusterServiceSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Services: services},
 		},
 	}
 }
@@ -57,7 +58,7 @@ func Test_heldServices(t *testing.T) {
 	}
 
 	tests := map[string]struct {
-		mcs         *kcmv1.MultiClusterService
+		mcs         *kcmv2.MultiClusterService
 		serviceSets []kcmv1.ServiceSet
 		wantHeld    []heldService
 		wantDesired int
@@ -270,7 +271,7 @@ func Test_setServiceDependencyReadyCondition(t *testing.T) {
 		kcmv1.Service{Name: "a", Namespace: heldTestNS, Template: "cat-1.1.0"},
 		kcmv1.Service{Name: "b", Namespace: heldTestNS, Template: "auth-1.1.0"},
 	)
-	setCond := func(obj *kcmv1.MultiClusterService, serviceSets []kcmv1.ServiceSet) {
+	setCond := func(obj *kcmv2.MultiClusterService, serviceSets []kcmv1.ServiceSet) {
 		setServiceDependencyReadyCondition(&obj.Status.Conditions, obj.Generation, obj.Spec.ServiceSpec.Services, serviceSets)
 	}
 	t.Run("all propagated: ready", func(t *testing.T) {
@@ -326,10 +327,10 @@ func Test_setServiceDependencyReadyCondition(t *testing.T) {
 func Test_setServiceDependencyReadyCondition_ClusterDeployment(t *testing.T) {
 	t.Parallel()
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Name: "cd", Namespace: "ns", Generation: 4,
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{Services: []kcmv1.Service{
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Services: []kcmv1.Service{
 				{Name: "a", Namespace: heldTestNS, Template: "cat-1.1.0"},
 				{Name: "b", Namespace: heldTestNS, Template: "auth-1.1.0"},
 			}},
@@ -347,7 +348,7 @@ func Test_setServiceDependencyReadyCondition_ClusterDeployment(t *testing.T) {
 		return ss
 	}
 
-	setCond := func(obj *kcmv1.ClusterDeployment, serviceSets []kcmv1.ServiceSet) {
+	setCond := func(obj *kcmv2.ClusterDeployment, serviceSets []kcmv1.ServiceSet) {
 		// Mirrors the narrowing updateServices applies before calling through.
 		own := make([]kcmv1.ServiceSet, 0, len(serviceSets))
 		for _, ss := range serviceSets {

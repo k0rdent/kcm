@@ -47,6 +47,7 @@ spec:
         - --create-templates={{ .Values.controller.createTemplates }}
         - --validate-cluster-upgrade-path={{ .Values.controller.validateClusterUpgradePath }}
         - --enable-webhook={{ .Values.admissionWebhook.enabled | default false }}
+        - --enable-conversion-webhook={{ include "kcm.webhook.serverEnabled" . | default "false" }}
         - --webhook-port={{ .Values.admissionWebhook.port }}
         - --webhook-cert-dir={{ .Values.admissionWebhook.certDir }}
         {{- range $key, $value := .Values.controller.logger }}
@@ -107,7 +108,7 @@ spec:
         {{- .Values.image.repository }}
         {{- end }}:{{ .Values.image.tag | default .Chart.AppVersion }}
         imagePullPolicy: {{ .Values.image.pullPolicy  | quote }}
-        {{- if .Values.admissionWebhook.enabled }}
+        {{- if include "kcm.webhook.serverEnabled" . }}
         ports:
         - containerPort: {{ .Values.admissionWebhook.port }}
           name: {{ include "kcm.webhook.portName" . }}
@@ -128,7 +129,7 @@ spec:
           periodSeconds: 10
         resources: {{ toYaml .Values.resources | nindent 10 }}
         securityContext: {{ toYaml .Values.containerSecurityContext | nindent 10 }}
-        {{- if .Values.admissionWebhook.enabled }}
+        {{- if include "kcm.webhook.serverEnabled" . }}
         volumeMounts:
           - mountPath: {{ .Values.admissionWebhook.certDir  | quote }}
             name: cert
@@ -159,7 +160,7 @@ spec:
       {{- else if .Values.imagePullSecrets }}
       imagePullSecrets: {{ toYaml .Values.imagePullSecrets | nindent 8 }}
       {{- end }}
-      {{- if .Values.admissionWebhook.enabled }}
+      {{- if include "kcm.webhook.serverEnabled" . }}
       volumes:
         - name: cert
           secret:

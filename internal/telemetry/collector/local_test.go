@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func Test_clusterEntry(t *testing.T) {
@@ -215,7 +216,7 @@ func Test_localCollector_Collect(t *testing.T) {
 	}
 
 	type mgmtSeed struct {
-		clusterDeployments []*kcmv1.ClusterDeployment
+		clusterDeployments []*kcmv2.ClusterDeployment
 		capiClusters       []*clusterapiv1.Cluster
 		secrets            []*corev1.Secret
 	}
@@ -247,7 +248,7 @@ func Test_localCollector_Collect(t *testing.T) {
 		{
 			name: "single cluster happy path",
 			mgmt: mgmtSeed{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					makeCLD(t, nsOne, cldOne, "tpl-1", 10),
 				},
 				capiClusters: []*clusterapiv1.Cluster{
@@ -309,7 +310,7 @@ func Test_localCollector_Collect(t *testing.T) {
 		{
 			name: "one ok cluster, another failed, expect failures counter",
 			mgmt: mgmtSeed{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					makeCLD(t, nsSome, cldSome, "tpl", 2),
 					makeCLD(t, nsSome, cldErr, "tpl", 0),
 				},
@@ -372,7 +373,7 @@ func Test_localCollector_Collect(t *testing.T) {
 		{
 			name: "no secret expect nothing",
 			mgmt: mgmtSeed{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					makeCLD(t, nsSome, "no-secret", "tpl", 0),
 				},
 			},
@@ -498,6 +499,7 @@ func buildMgmtScheme(t *testing.T) *runtime.Scheme {
 	s := runtime.NewScheme()
 	reqs.NoError(clientgoscheme.AddToScheme(s))
 	reqs.NoError(kcmv1.AddToScheme(s))
+	reqs.NoError(kcmv2.AddToScheme(s))
 	reqs.NoError(clusterapiv1.AddToScheme(s))
 	reqs.NoError(addoncontrollerv1beta1.AddToScheme(s))
 	reqs.NoError(metav1.AddMetaToScheme(s))
@@ -516,10 +518,10 @@ func makeKubeconfigSecret(t *testing.T, ns, name, kubeconfigTag string) *corev1.
 	}
 }
 
-func makeCLD(t *testing.T, ns, name, tpl string, services int) *kcmv1.ClusterDeployment {
+func makeCLD(t *testing.T, ns, name, tpl string, services int) *kcmv2.ClusterDeployment {
 	t.Helper()
 
-	cd := &kcmv1.ClusterDeployment{
+	cd := &kcmv2.ClusterDeployment{
 		Namespace: ns,
 		Name:      name,
 		UID:       types.UID("uuid:" + ns + "/" + name),

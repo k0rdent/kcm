@@ -19,30 +19,31 @@ import (
 	"strings"
 	"testing"
 
-	addoncontrollerv1beta1 "github.com/projectsveltos/addon-controller/api/v1beta1"
 	corev1 "k8s.io/api/core/v1"
+	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
 func TestClusterDeployReload(t *testing.T) {
-	newCD := func(spec kcmv1.ServiceSpec) *kcmv1.ClusterDeployment {
-		return &kcmv1.ClusterDeployment{
+	newCD := func(spec kcmv2.ServiceSpec) *kcmv2.ClusterDeployment {
+		return &kcmv2.ClusterDeployment{
 			Name: "cd1", Namespace: "ns1",
-			Spec: kcmv1.ClusterDeploymentSpec{ServiceSpec: spec},
+			Spec: kcmv2.ClusterDeploymentSpec{ServiceSpec: spec},
 		}
 	}
 
 	// serviceSpecReload is covered exhaustively by TestServiceSpecReload; this only
 	// checks that ClusterDeployReload wires the ClusterDeployment's ServiceSpec through.
-	if err := ClusterDeployReload(newCD(kcmv1.ServiceSpec{})); err != nil {
+	if err := ClusterDeployReload(newCD(kcmv2.ServiceSpec{})); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	err := ClusterDeployReload(newCD(kcmv1.ServiceSpec{Reload: true})) //nolint:staticcheck
+	err := ClusterDeployReload(newCD(kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"reloader":true}`)}}}))
 	if err == nil || !strings.Contains(err.Error(), "reload is not supported") {
 		t.Fatalf("err = %v, want error containing %q", err, "reload is not supported")
 	}
@@ -52,20 +53,20 @@ func TestClusterDeployReload(t *testing.T) {
 // cd.Spec.ServiceSpec to serviceSpecDriftDetection; see TestServiceSpecDriftDetection
 // in services_test.go for the full matrix of cases.
 func TestClusterDeployDriftDetection(t *testing.T) {
-	ok := &kcmv1.ClusterDeployment{
+	ok := &kcmv2.ClusterDeployment{
 		Name: "cd1", Namespace: "ns1",
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{SyncMode: string(addoncontrollerv1beta1.SyncModeContinuous)}, //nolint:staticcheck
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"Continuous"}`)}}},
 		},
 	}
 	if err := ClusterDeployDriftDetection(ok); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	bad := &kcmv1.ClusterDeployment{
+	bad := &kcmv2.ClusterDeployment{
 		Name: "cd1", Namespace: "ns1",
-		Spec: kcmv1.ClusterDeploymentSpec{
-			ServiceSpec: kcmv1.ServiceSpec{SyncMode: string(addoncontrollerv1beta1.SyncModeContinuousWithDriftDetection)}, //nolint:staticcheck
+		Spec: kcmv2.ClusterDeploymentSpec{
+			ServiceSpec: kcmv2.ServiceSpec{Provider: kcmv1.StateManagementProviderConfig{Config: &apiextv1.JSON{Raw: []byte(`{"syncMode":"ContinuousWithDriftDetection"}`)}}},
 		},
 	}
 	err := ClusterDeployDriftDetection(bad)
@@ -75,9 +76,9 @@ func TestClusterDeployDriftDetection(t *testing.T) {
 }
 
 func TestClusterDeployCredential(t *testing.T) {
-	baseCD := &kcmv1.ClusterDeployment{
+	baseCD := &kcmv2.ClusterDeployment{
 		Name: "cd1", Namespace: "ns1",
-		Spec: kcmv1.ClusterDeploymentSpec{Credential: "cred1"},
+		Spec: kcmv2.ClusterDeploymentSpec{Credential: "cred1"},
 	}
 
 	t.Run("no providers in ClusterTemplate: error", func(t *testing.T) {
@@ -232,7 +233,7 @@ func TestClusterDeployCredential(t *testing.T) {
 }
 
 func TestClusterDeploymentDeletionAllowed(t *testing.T) {
-	cld := &kcmv1.ClusterDeployment{Name: "cd1", Namespace: "ns1"}
+	cld := &kcmv2.ClusterDeployment{Name: "cd1", Namespace: "ns1"}
 
 	t.Run("no Regions: allowed", func(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(testscheme.Scheme).Build()

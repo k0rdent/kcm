@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 	testscheme "github.com/K0rdent/kcm/test/scheme"
 )
 
@@ -214,7 +215,7 @@ func Test_k0sWorkerUpToDateNudger_nudge(t *testing.T) {
 	pausedCluster.Spec.Paused = new(true)
 
 	tests := map[string]struct {
-		cd          *kcmv1.ClusterDeployment
+		cd          *kcmv2.ClusterDeployment
 		wantPatched map[string]int
 		objects     []client.Object
 	}{

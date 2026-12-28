@@ -20,7 +20,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // deletionAllowedIfUnreferenced returns an error if any ClusterDeployment in obj's namespace
@@ -29,7 +29,7 @@ import (
 func deletionAllowedIfUnreferenced(ctx context.Context, mgmtClient client.Client, obj client.Object, indexKey, kind string) error {
 	key := client.ObjectKeyFromObject(obj)
 
-	clds := new(kcmv1.ClusterDeploymentList)
+	clds := new(kcmv2.ClusterDeploymentList)
 	if err := mgmtClient.List(ctx, clds,
 		client.MatchingFields{indexKey: obj.GetName()},
 		client.InNamespace(obj.GetNamespace()),

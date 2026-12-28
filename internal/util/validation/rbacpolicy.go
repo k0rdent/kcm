@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // ValidateRBACPolicy performs structural validation that cannot be expressed via CRD schema
@@ -73,5 +74,5 @@ func ValidateRBACPolicy(policy *kcmv1.RBACPolicy) error {
 // ClusterDeployment in its namespace, since those ClusterDeployments would be left pointing at a
 // missing object.
 func RBACPolicyDeletionAllowed(ctx context.Context, mgmtClient client.Client, policy *kcmv1.RBACPolicy) error {
-	return deletionAllowedIfUnreferenced(ctx, mgmtClient, policy, kcmv1.ClusterDeploymentRBACPolicyIndexKey, "RBACPolicy")
+	return deletionAllowedIfUnreferenced(ctx, mgmtClient, policy, kcmv2.ClusterDeploymentRBACPolicyIndexKey, "RBACPolicy")
 }

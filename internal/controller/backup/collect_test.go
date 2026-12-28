@@ -25,6 +25,7 @@ import (
 	clusterapiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func Test_sortDedup(t *testing.T) {
@@ -310,7 +311,7 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "empty scope",
 			scope: &scope{
-				clusterDeployments: make([]*kcmv1.ClusterDeployment, 0),
+				clusterDeployments: make([]*kcmv2.ClusterDeployment, 0),
 				clusterTemplates:   map[string]*kcmv1.ClusterTemplate{},
 			},
 			region:    "",
@@ -325,7 +326,7 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "management cluster only",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "on-mgmt-cluster",
 						Namespace: "ns",
@@ -347,7 +348,7 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "regional cluster only",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "region-cluster",
 						Namespace: "ns",
@@ -369,7 +370,7 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "mixed deployments, filter for management",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "on-mgmt-cluster",
 						Namespace: "ns",
@@ -400,7 +401,7 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "mixed deployments, filter for region",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "on-mgmt-cluster",
 						Namespace: "ns",
@@ -440,11 +441,11 @@ func Test_getClusterDeploymentsSelectors(t *testing.T) {
 		{
 			name: "with template providers",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "region-cluster",
 						Namespace: "ns",
-						Spec: kcmv1.ClusterDeploymentSpec{
+						Spec: kcmv2.ClusterDeploymentSpec{
 							Template: "template1",
 						},
 						Status: kcmv1.ClusterDeploymentStatus{
@@ -495,7 +496,7 @@ func Test_getBackupTemplateSpec(t *testing.T) {
 		{
 			name: "empty scope",
 			scope: &scope{
-				clusterDeployments: make([]*kcmv1.ClusterDeployment, 0),
+				clusterDeployments: make([]*kcmv2.ClusterDeployment, 0),
 				clusterTemplates:   map[string]*kcmv1.ClusterTemplate{},
 			},
 			region: "",
@@ -526,11 +527,11 @@ func Test_getBackupTemplateSpec(t *testing.T) {
 		{
 			name: "management cluster only",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "on-mgmt-cluster",
 						Namespace: "ns",
-						Spec: kcmv1.ClusterDeploymentSpec{
+						Spec: kcmv2.ClusterDeploymentSpec{
 							Template: "template1",
 						},
 						Status: kcmv1.ClusterDeploymentStatus{
@@ -561,7 +562,7 @@ func Test_getBackupTemplateSpec(t *testing.T) {
 		{
 			name: "regional cluster only",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "on-mgmt-cluster",
 						Namespace: "ns",
@@ -604,11 +605,11 @@ func Test_getBackupTemplateSpec(t *testing.T) {
 		{
 			name: "with providers from template",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "region1-cluster",
 						Namespace: "ns",
-						Spec: kcmv1.ClusterDeploymentSpec{
+						Spec: kcmv2.ClusterDeploymentSpec{
 							Template: "template1",
 						},
 						Status: kcmv1.ClusterDeploymentStatus{
@@ -649,7 +650,7 @@ func Test_getBackupTemplateSpec(t *testing.T) {
 		{
 			name: "multiple regional deployments, filtered by region",
 			scope: &scope{
-				clusterDeployments: []*kcmv1.ClusterDeployment{
+				clusterDeployments: []*kcmv2.ClusterDeployment{
 					{
 						Name:      "region1-cluster1",
 						Namespace: "ns",

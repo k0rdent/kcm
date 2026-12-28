@@ -21,25 +21,25 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 // MultiClusterServiceReload validates that the given [github.com/K0rdent/kcm/api/v1beta1.MultiClusterService]
 // does not request the unsupported reload feature.
-func MultiClusterServiceReload(mcs *kcmv1.MultiClusterService) error {
+func MultiClusterServiceReload(mcs *kcmv2.MultiClusterService) error {
 	return serviceSpecReload(mcs.Spec.ServiceSpec)
 }
 
 // MultiClusterServiceDriftDetection validates that the given [github.com/K0rdent/kcm/api/v1beta1.MultiClusterService]
 // does not request the unsupported ContinuousWithDriftDetection sync mode.
-func MultiClusterServiceDriftDetection(mcs *kcmv1.MultiClusterService) error {
+func MultiClusterServiceDriftDetection(mcs *kcmv2.MultiClusterService) error {
 	return serviceSpecDriftDetection(mcs.Spec.ServiceSpec)
 }
 
 // ValidateMCSDependencyOverall calls all of the functions
 // related to MultiClusterService dependency validation one by one.
-func ValidateMCSDependencyOverall(ctx context.Context, c client.Client, mcs *kcmv1.MultiClusterService) error {
-	mcsList := new(kcmv1.MultiClusterServiceList)
+func ValidateMCSDependencyOverall(ctx context.Context, c client.Client, mcs *kcmv2.MultiClusterService) error {
+	mcsList := new(kcmv2.MultiClusterServiceList)
 	if err := c.List(ctx, mcsList); err != nil {
 		return fmt.Errorf("failed to list MultiClusterServices: %w", err)
 	}
@@ -56,8 +56,8 @@ func ValidateMCSDependencyOverall(ctx context.Context, c client.Client, mcs *kcm
 }
 
 // ValidateMCSDelete validates if it is safe to delete provided MCS.
-func ValidateMCSDelete(ctx context.Context, c client.Client, mcs *kcmv1.MultiClusterService) error {
-	mcsList := new(kcmv1.MultiClusterServiceList)
+func ValidateMCSDelete(ctx context.Context, c client.Client, mcs *kcmv2.MultiClusterService) error {
+	mcsList := new(kcmv2.MultiClusterServiceList)
 	if err := c.List(ctx, mcsList); err != nil {
 		return fmt.Errorf("failed to list MultiClusterServices: %w", err)
 	}
@@ -74,12 +74,12 @@ func ValidateMCSDelete(ctx context.Context, c client.Client, mcs *kcmv1.MultiClu
 }
 
 // validateMCSDependency validates if all dependencies of a MultiClusterService already exist.
-func validateMCSDependency(mcs *kcmv1.MultiClusterService, mcsList *kcmv1.MultiClusterServiceList) error {
+func validateMCSDependency(mcs *kcmv2.MultiClusterService, mcsList *kcmv2.MultiClusterServiceList) error {
 	if mcs == nil || len(mcs.Spec.DependsOn) == 0 {
 		return nil
 	}
 	if mcsList == nil {
-		mcsList = new(kcmv1.MultiClusterServiceList)
+		mcsList = new(kcmv2.MultiClusterServiceList)
 	}
 
 	graph := generateMCSDependencyGraph(mcsList)
@@ -96,12 +96,12 @@ func validateMCSDependency(mcs *kcmv1.MultiClusterService, mcsList *kcmv1.MultiC
 }
 
 // validateServiceDependencyCycle validates if there is a cycle in the MultiClusterService dependency graph.
-func validateMCSDependencyCycle(mcs *kcmv1.MultiClusterService, mcsList *kcmv1.MultiClusterServiceList) error {
+func validateMCSDependencyCycle(mcs *kcmv2.MultiClusterService, mcsList *kcmv2.MultiClusterServiceList) error {
 	if mcs == nil || len(mcs.Spec.DependsOn) == 0 {
 		return nil
 	}
 	if mcsList == nil {
-		mcsList = new(kcmv1.MultiClusterServiceList)
+		mcsList = new(kcmv2.MultiClusterServiceList)
 	}
 
 	// Provided mcs is our starting point to the dependency
@@ -123,7 +123,7 @@ func validateMCSDependencyCycle(mcs *kcmv1.MultiClusterService, mcsList *kcmv1.M
 }
 
 // generateMCSDependencyGraph returns a mapping of each MCS with the MCS it depends on as values.
-func generateMCSDependencyGraph(mcsList *kcmv1.MultiClusterServiceList) map[client.ObjectKey][]client.ObjectKey {
+func generateMCSDependencyGraph(mcsList *kcmv2.MultiClusterServiceList) map[client.ObjectKey][]client.ObjectKey {
 	if mcsList == nil {
 		return nil
 	}
@@ -143,7 +143,7 @@ func generateMCSDependencyGraph(mcsList *kcmv1.MultiClusterServiceList) map[clie
 }
 
 // generateReverseMCSDependencyGraph returns a mapping of each MCS with the MCS dependent on it as values.
-func generateReverseMCSDependencyGraph(mcsList *kcmv1.MultiClusterServiceList) map[client.ObjectKey][]client.ObjectKey {
+func generateReverseMCSDependencyGraph(mcsList *kcmv2.MultiClusterServiceList) map[client.ObjectKey][]client.ObjectKey {
 	if mcsList == nil {
 		return nil
 	}

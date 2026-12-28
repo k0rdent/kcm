@@ -40,6 +40,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
+	"github.com/K0rdent/kcm/test/util/crds"
 )
 
 var (
@@ -64,10 +66,15 @@ var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 
 	ctx, cancel = context.WithCancel(context.TODO()) //nolint:fatcontext
+	chartCRDs, err := crds.Load(
+		filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
+		filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
+	)
+	Expect(err).NotTo(HaveOccurred())
+
 	mgmtEnv = &envtest.Environment{
+		CRDs: chartCRDs,
 		CRDDirectoryPaths: []string{
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm", "templates", "crds"),
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
 			filepath.Join("..", "..", "..", "bin", "crd"),
 		},
 		ErrorIfCRDPathMissing: true,
@@ -80,12 +87,13 @@ var _ = BeforeSuite(func() {
 		BinaryAssetsDirectory: filepath.Join("..", "..", "..", "bin", "k8s",
 			fmt.Sprintf("1.34.1-%s-%s", runtime.GOOS, runtime.GOARCH)),
 	}
-	var err error
 	config, err = mgmtEnv.Start()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(config).NotTo(BeNil())
 
 	Expect(kcmv1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+	Expect(kcmv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(sourcev1.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(helmcontrollerv2.AddToScheme(scheme.Scheme)).To(Succeed())
 	Expect(addoncontrollerv1beta1.AddToScheme(scheme.Scheme)).To(Succeed())
@@ -96,9 +104,12 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(mgmtClient).NotTo(BeNil())
 
+	regionalCRDs, err := crds.Load(filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"))
+	Expect(err).NotTo(HaveOccurred())
+
 	rgnEnv = &envtest.Environment{
+		CRDs: regionalCRDs,
 		CRDDirectoryPaths: []string{
-			filepath.Join("..", "..", "..", "templates", "provider", "kcm-regional", "templates", "crds"),
 			filepath.Join("..", "..", "..", "bin", "crd"),
 		},
 	}

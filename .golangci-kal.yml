@@ -167,6 +167,27 @@ linters:
           - kubeapilinter
         path: ^api/v1beta1/
         text: 'ssatags: (ClusterTemplateSpec\.Providers|ClusterTemplateStatus\.Providers|ComponentStatus\.ExposedProviders|ProviderTemplateSpec\.Providers|ProviderTemplateStatus\.Providers|ComponentsCommonStatus\.AvailableProviders) should have a listType marker'
+      # v1beta2 changes nothing but the removed serviceSpec fields; what its two kinds keep from v1beta1
+      # is listed here field by field, so that anything new in v1beta2 is still linted
+      - linters:
+          - kubeapilinter
+        path: ^api/v1beta2/
+        text: 'maxlength: field (ClusterDeploymentSpec\.(Credential|ClusterAuth|DataSource|AuditPolicy)|ServiceSpec\.Services|MultiClusterServiceSpec\.DependsOn( array element)?) '
+      - linters:
+          - kubeapilinter
+        path: ^api/v1beta2/
+        text: 'nobools: field (ClusterDeploymentSpec\.(PropagateCredentials|DryRun|CleanupOnDeletion)|MultiClusterServiceSpec\.KeepServicesOnSelectorMismatch) '
+      # Root specs accept an empty object and a pointer spec is not acceptable;
+      # KAL does not inherit the validation of the embedded v1beta1 named types across packages
+      - linters:
+          - kubeapilinter
+        path: ^api/v1beta2/
+        text: 'optionalfields: field (ClusterDeploymentSpec\.(IPAMClaim|ServiceSpec|DryRun|CleanupOnDeletion)|ClusterDeployment\.Status|ServiceSpec\.(Provider|Reconciliation)|MultiClusterServiceSpec\.(ClusterSelector|ServiceSpec|KeepServicesOnSelectorMismatch)|MultiClusterService\.(Spec|Status)) '
+      # SchemeBuilder is a Go helper, not a serialized API field
+      - linters:
+          - kubeapilinter
+        path: ^api/v1beta2/
+        text: '(jsontags|optionalorrequired): embedded field localSchemeBuilder\.runtime\.SchemeBuilder '
 issues:
   max-same-issues: 0 # report every affected field rather than collapsing repeated diagnostics
   max-issues-per-linter: 0 # never truncate the KAL migration inventory

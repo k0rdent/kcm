@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 const (
@@ -69,7 +70,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 
 		namespace               corev1.Namespace
 		credential              kcmv1.Credential
-		clusterDeployment       kcmv1.ClusterDeployment
+		clusterDeployment       kcmv2.ClusterDeployment
 		serviceSet              kcmv1.ServiceSet
 		stateManagementProvider kcmv1.StateManagementProvider
 
@@ -332,7 +333,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 				Expect(Object(&serviceSet)()).Should(SatisfyAll(
 					HaveField("Status.Provider.Ready", BeFalse()),
 					HaveField("Status.Provider.Suspended", BeFalse()),
-					HaveField("Status.Cluster.APIVersion", kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
+					HaveField("Status.Cluster.APIVersion", kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
 					HaveField("Status.Cluster.Kind", kcmv1.ClusterDeploymentKind),
 					HaveField("Status.Cluster.Name", clusterDeployment.Name),
 					HaveField("Status.Cluster.Namespace", clusterDeployment.Namespace),
@@ -365,7 +366,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 				Expect(Object(&serviceSet)()).Should(SatisfyAll(
 					HaveField("Status.Provider.Ready", BeTrue()),
 					HaveField("Status.Provider.Suspended", BeTrue()),
-					HaveField("Status.Cluster.APIVersion", kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
+					HaveField("Status.Cluster.APIVersion", kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
 					HaveField("Status.Cluster.Kind", kcmv1.ClusterDeploymentKind),
 					HaveField("Status.Cluster.Name", clusterDeployment.Name),
 					HaveField("Status.Cluster.Namespace", clusterDeployment.Namespace),
@@ -454,7 +455,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						HaveField("Status", metav1.ConditionTrue),
 						HaveField("Reason", kcmv1.ServiceSetProfileReadyReason),
 					))),
-					HaveField("Status.Cluster.APIVersion", kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
+					HaveField("Status.Cluster.APIVersion", kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
 					HaveField("Status.Cluster.Kind", kcmv1.ClusterDeploymentKind),
 					HaveField("Status.Cluster.Name", clusterDeployment.Name),
 					HaveField("Status.Cluster.Namespace", clusterDeployment.Namespace),
@@ -558,7 +559,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						HaveField("Status", metav1.ConditionTrue),
 						HaveField("Reason", kcmv1.ServiceSetProfileReadyReason),
 					))),
-					HaveField("Status.Cluster.APIVersion", kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
+					HaveField("Status.Cluster.APIVersion", kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
 					HaveField("Status.Cluster.Kind", kcmv1.ClusterDeploymentKind),
 					HaveField("Status.Cluster.Name", clusterDeployment.Name),
 					HaveField("Status.Cluster.Namespace", clusterDeployment.Namespace),
@@ -600,7 +601,7 @@ var _ = Describe("ServiceSet Controller integration tests", Ordered, func() {
 						HaveField("Status", metav1.ConditionTrue),
 						HaveField("Reason", kcmv1.ServiceSetProfileReadyReason),
 					))),
-					HaveField("Status.Cluster.APIVersion", kcmv1.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
+					HaveField("Status.Cluster.APIVersion", kcmv2.GroupVersion.WithKind(kcmv1.ClusterDeploymentKind).GroupVersion().String()),
 					HaveField("Status.Cluster.Kind", kcmv1.ClusterDeploymentKind),
 					HaveField("Status.Cluster.Name", clusterDeployment.Name),
 					HaveField("Status.Cluster.Namespace", clusterDeployment.Namespace),
@@ -2141,11 +2142,11 @@ func prepareCredential(namespace string) kcmv1.Credential {
 	}
 }
 
-func prepareClusterDeployment(namespace, credentialName string) kcmv1.ClusterDeployment {
-	return kcmv1.ClusterDeployment{
+func prepareClusterDeployment(namespace, credentialName string) kcmv2.ClusterDeployment {
+	return kcmv2.ClusterDeployment{
 		GenerateName: "cluster-deployment-",
 		Namespace:    namespace,
-		Spec: kcmv1.ClusterDeploymentSpec{
+		Spec: kcmv2.ClusterDeploymentSpec{
 			Template:   "sample-template",
 			Credential: credentialName,
 			Config: &apiextv1.JSON{
