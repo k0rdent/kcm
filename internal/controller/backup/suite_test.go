@@ -111,7 +111,7 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(cache).NotTo(BeNil())
 
-	err = cache.IndexField(ctx, &kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment)
+	err = cache.IndexField(ctx, &kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment)
 	Expect(err).NotTo(HaveOccurred())
 
 	indexedClient, err = client.New(cfg, client.Options{

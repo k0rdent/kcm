@@ -25,7 +25,7 @@ import (
 )
 
 // SetupIndexers registers every indexer of the API: the v1beta1 ones plus those of the
-// kinds that moved to v1beta2. The index keys stay in v1beta1.
+// kinds that moved to v1beta2.
 func SetupIndexers(ctx context.Context, mgr ctrl.Manager) error {
 	merr := kcmv1.SetupIndexers(ctx, mgr)
 	for _, f := range []func(context.Context, ctrl.Manager) error{
@@ -47,8 +47,11 @@ func SetupIndexers(ctx context.Context, mgr ctrl.Manager) error {
 
 // cluster deployment
 
+// ClusterDeploymentTemplateIndexKey indexer field name to extract ClusterTemplate name reference from a ClusterDeployment object.
+const ClusterDeploymentTemplateIndexKey = ".spec.template"
+
 func setupClusterDeploymentIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, ExtractTemplateNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentTemplateIndexKey, ExtractTemplateNameFromClusterDeployment)
 }
 
 // ExtractTemplateNameFromClusterDeployment returns referenced ClusterTemplate name
@@ -62,8 +65,11 @@ func ExtractTemplateNameFromClusterDeployment(rawObj client.Object) []string {
 	return []string{cluster.Spec.Template}
 }
 
+// ClusterDeploymentServiceTemplatesIndexKey indexer field name to extract service templates names from a ClusterDeployment object.
+const ClusterDeploymentServiceTemplatesIndexKey = ".spec.services[].Template"
+
 func setupClusterDeploymentServicesIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplatesIndexKey, ExtractServiceTemplateNamesFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentServiceTemplatesIndexKey, ExtractServiceTemplateNamesFromClusterDeployment)
 }
 
 // ExtractServiceTemplateNamesFromClusterDeployment returns a list of service templates names
@@ -82,8 +88,11 @@ func ExtractServiceTemplateNamesFromClusterDeployment(rawObj client.Object) []st
 	return templates
 }
 
+// ClusterDeploymentServiceTemplateChainIndexKey indexer field name to extract service template chain name from a ClusterDeployment object.
+const ClusterDeploymentServiceTemplateChainIndexKey = ".spec.serviceSpec.services[].templateChain"
+
 func setupClusterDeploymentServiceTemplateChainIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentServiceTemplateChainIndexKey, ExtractServiceTemplateChainNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentServiceTemplateChainIndexKey, ExtractServiceTemplateChainNameFromClusterDeployment)
 }
 
 // ExtractServiceTemplateChainNameFromClusterDeployment returns a list of service template chain names
@@ -105,8 +114,11 @@ func ExtractServiceTemplateChainNameFromClusterDeployment(rawObj client.Object) 
 	return templateChains
 }
 
+// ClusterDeploymentCredentialIndexKey indexer field name to extract Credential name reference from a ClusterDeployment object.
+const ClusterDeploymentCredentialIndexKey = ".spec.credential"
+
 func setupClusterDeploymentCredentialIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, ExtractCredentialNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentCredentialIndexKey, ExtractCredentialNameFromClusterDeployment)
 }
 
 // ExtractCredentialNameFromClusterDeployment returns referenced Credential name
@@ -120,8 +132,11 @@ func ExtractCredentialNameFromClusterDeployment(rawObj client.Object) []string {
 	return []string{cluster.Spec.Credential}
 }
 
+// ClusterDeploymentAuthenticationIndexKey indexer field name to extract ClusterAuthentication name reference from a ClusterDeployment object.
+const ClusterDeploymentAuthenticationIndexKey = ".spec.authentication"
+
 func setupClusterDeploymentAuthenticationIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentAuthenticationIndexKey, ExtractClusterAuthenticationNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentAuthenticationIndexKey, ExtractClusterAuthenticationNameFromClusterDeployment)
 }
 
 // ExtractClusterAuthenticationNameFromClusterDeployment returns referenced ClusterAuthentication name
@@ -135,8 +150,11 @@ func ExtractClusterAuthenticationNameFromClusterDeployment(rawObj client.Object)
 	return []string{cluster.Spec.ClusterAuth}
 }
 
+// ClusterDeploymentAuditPolicyIndexKey indexer field name to extract ClusterAuditPolicy name reference from a ClusterDeployment object.
+const ClusterDeploymentAuditPolicyIndexKey = ".spec.auditPolicy"
+
 func setupClusterDeploymentAuditPolicyIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentAuditPolicyIndexKey, ExtractClusterAuditPolicyNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentAuditPolicyIndexKey, ExtractClusterAuditPolicyNameFromClusterDeployment)
 }
 
 // ExtractClusterAuditPolicyNameFromClusterDeployment returns referenced [github.com/K0rdent/kcm/api/v1beta1.ClusterAuditPolicy] name
@@ -150,8 +168,11 @@ func ExtractClusterAuditPolicyNameFromClusterDeployment(rawObj client.Object) []
 	return []string{cluster.Spec.AuditPolicy}
 }
 
+// ClusterDeploymentRBACPolicyIndexKey indexer field name to extract RBACPolicy name reference from a ClusterDeployment object.
+const ClusterDeploymentRBACPolicyIndexKey = ".spec.rbacPolicy"
+
 func setupClusterDeploymentRBACPolicyIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, kcmv1.ClusterDeploymentRBACPolicyIndexKey, ExtractRBACPolicyNameFromClusterDeployment)
+	return mgr.GetFieldIndexer().IndexField(ctx, &ClusterDeployment{}, ClusterDeploymentRBACPolicyIndexKey, ExtractRBACPolicyNameFromClusterDeployment)
 }
 
 // ExtractRBACPolicyNameFromClusterDeployment returns referenced [github.com/K0rdent/kcm/api/v1beta1.RBACPolicy] name
@@ -167,8 +188,11 @@ func ExtractRBACPolicyNameFromClusterDeployment(rawObj client.Object) []string {
 
 // multicluster service
 
+// MultiClusterServiceTemplatesIndexKey indexer field name to extract service templates names from a MultiClusterService object.
+const MultiClusterServiceTemplatesIndexKey = "serviceTemplates"
+
 func setupMultiClusterServiceServicesIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &MultiClusterService{}, kcmv1.MultiClusterServiceTemplatesIndexKey, ExtractServiceTemplateNamesFromMultiClusterService)
+	return mgr.GetFieldIndexer().IndexField(ctx, &MultiClusterService{}, MultiClusterServiceTemplatesIndexKey, ExtractServiceTemplateNamesFromMultiClusterService)
 }
 
 // ExtractServiceTemplateNamesFromMultiClusterService returns a list of service templates names
@@ -187,8 +211,11 @@ func ExtractServiceTemplateNamesFromMultiClusterService(rawObj client.Object) []
 	return templates
 }
 
+// MultiClusterServiceTemplateChainIndexKey indexer field name to extract template chain names from a MultiClusterService object.
+const MultiClusterServiceTemplateChainIndexKey = ".spec.serviceSpec.services[].templateChain"
+
 func setupMultiClusterServiceTemplateChainIndexer(ctx context.Context, mgr ctrl.Manager) error {
-	return mgr.GetFieldIndexer().IndexField(ctx, &MultiClusterService{}, kcmv1.MultiClusterServiceTemplateChainIndexKey, ExtractServiceTemplateChainNamesFromMultiClusterService)
+	return mgr.GetFieldIndexer().IndexField(ctx, &MultiClusterService{}, MultiClusterServiceTemplateChainIndexKey, ExtractServiceTemplateChainNamesFromMultiClusterService)
 }
 
 // ExtractServiceTemplateChainNamesFromMultiClusterService returns a list of template chain names

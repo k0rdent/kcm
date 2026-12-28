@@ -62,7 +62,7 @@ func RegionDeletionAllowed(ctx context.Context, mgmtClient client.Client, rgn *k
 		clusterDeployments := &kcmv2.ClusterDeploymentList{}
 		if err := mgmtClient.List(ctx, clusterDeployments,
 			client.InNamespace(cred.Namespace),
-			client.MatchingFields{kcmv1.ClusterDeploymentCredentialIndexKey: cred.Name},
+			client.MatchingFields{kcmv2.ClusterDeploymentCredentialIndexKey: cred.Name},
 			client.Limit(1),
 		); err != nil {
 			return fmt.Errorf("failed to list ClusterDeployments in %s namespace with %s Credential: %w", cred.Namespace, cred.Name, err)

@@ -60,7 +60,7 @@ func getInUseProvidersWithContracts(ctx context.Context, cl client.Client, pTpl 
 		for _, cltpl := range clusterTemplates.Items {
 			clds := new(kcmv2.ClusterDeploymentList)
 			if err := cl.List(ctx, clds,
-				client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: cltpl.Name},
+				client.MatchingFields{kcmv2.ClusterDeploymentTemplateIndexKey: cltpl.Name},
 				client.InNamespace(cltpl.Namespace),
 				client.Limit(1)); err != nil {
 				return nil, fmt.Errorf("failed to list ClusterDeployments: %w", err)

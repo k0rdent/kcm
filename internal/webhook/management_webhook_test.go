@@ -596,7 +596,7 @@ func TestManagementValidateUpdate(t *testing.T) {
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
 				WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &ManagementValidator{Client: c}
 

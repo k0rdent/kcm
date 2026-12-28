@@ -35,7 +35,7 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			Build()
 
 		got, err := getInUseProvidersWithContracts(context.Background(), c, pTpl)
@@ -55,7 +55,7 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct).
 			Build()
 
@@ -88,7 +88,7 @@ func Test_getInUseProvidersWithContracts(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 
@@ -145,7 +145,7 @@ func TestProvidersInUseFor(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 
@@ -177,7 +177,7 @@ func TestProvidersInUseFor(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 			WithObjects(ct, cd).
 			Build()
 

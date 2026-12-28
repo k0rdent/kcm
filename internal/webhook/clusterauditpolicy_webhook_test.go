@@ -159,7 +159,7 @@ func TestClusterAuditPolicyValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment).
 				Build()
 			validator := &ClusterAuditPolicyValidator{Client: c}
 			_, err := validator.ValidateDelete(ctx, tt.clAuditPolicy)

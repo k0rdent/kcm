@@ -76,7 +76,7 @@ func getScope(ctx context.Context, mgmtCl client.Client, systemNamespace string,
 	} else {
 		for _, cltpl := range clusterTemplates.Items {
 			cldeploys := new(kcmv2.ClusterDeploymentList)
-			if err := mgmtCl.List(ctx, cldeploys, client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: cltpl.Name}); err != nil {
+			if err := mgmtCl.List(ctx, cldeploys, client.MatchingFields{kcmv2.ClusterDeploymentTemplateIndexKey: cltpl.Name}); err != nil {
 				return nil, fmt.Errorf("failed to list ClusterDeployments used by the ClusterTemplate %s: %w", client.ObjectKeyFromObject(&cltpl), err)
 			}
 

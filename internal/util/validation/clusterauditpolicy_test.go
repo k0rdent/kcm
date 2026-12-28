@@ -60,7 +60,7 @@ func TestClusterAuditPolicyDeletionAllowed(t *testing.T) {
 
 	testDeletionAllowedByClusterDeploymentRef(
 		t, clPolicy, ClusterAuditPolicyDeletionAllowed,
-		kcmv1.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment,
+		kcmv2.ClusterDeploymentAuditPolicyIndexKey, kcmv2.ExtractClusterAuditPolicyNameFromClusterDeployment,
 		kcmv2.ClusterDeploymentSpec{AuditPolicy: "policy1"},
 	)
 }

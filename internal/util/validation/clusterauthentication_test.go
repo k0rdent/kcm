@@ -114,7 +114,7 @@ func TestClusterAuthenticationDeletionAllowed(t *testing.T) {
 
 	testDeletionAllowedByClusterDeploymentRef(
 		t, clAuth, ClusterAuthenticationDeletionAllowed,
-		kcmv1.ClusterDeploymentAuthenticationIndexKey, kcmv2.ExtractClusterAuthenticationNameFromClusterDeployment,
+		kcmv2.ClusterDeploymentAuthenticationIndexKey, kcmv2.ExtractClusterAuthenticationNameFromClusterDeployment,
 		kcmv2.ClusterDeploymentSpec{ClusterAuth: "auth1"},
 	)
 }

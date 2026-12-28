@@ -117,7 +117,7 @@ func TestRegionDeletionAllowed(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			Build()
 
 		if err := RegionDeletionAllowed(context.Background(), c, rgn); err != nil {
@@ -133,7 +133,7 @@ func TestRegionDeletionAllowed(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			WithObjects(cred).
 			Build()
 
@@ -154,7 +154,7 @@ func TestRegionDeletionAllowed(t *testing.T) {
 		c := fake.NewClientBuilder().
 			WithScheme(testscheme.Scheme).
 			WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-			WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
+			WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 			WithObjects(cred, cd).
 			Build()
 

@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
+	kcmv2 "github.com/K0rdent/kcm/api/v1beta2"
 )
 
 func ValidateClusterAuditPolicy(clPolicy *kcmv1.ClusterAuditPolicy) error {
@@ -37,5 +38,5 @@ func ValidateClusterAuditPolicy(clPolicy *kcmv1.ClusterAuditPolicy) error {
 }
 
 func ClusterAuditPolicyDeletionAllowed(ctx context.Context, mgmtClient client.Client, clPolicy *kcmv1.ClusterAuditPolicy) error {
-	return deletionAllowedIfUnreferenced(ctx, mgmtClient, clPolicy, kcmv1.ClusterDeploymentAuditPolicyIndexKey, "ClusterAuditPolicy")
+	return deletionAllowedIfUnreferenced(ctx, mgmtClient, clPolicy, kcmv2.ClusterDeploymentAuditPolicyIndexKey, "ClusterAuditPolicy")
 }

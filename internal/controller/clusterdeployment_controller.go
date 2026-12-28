@@ -2553,9 +2553,9 @@ func (*ClusterDeploymentReconciler) templatesValidUpdateSource(cl client.Client,
 	switch obj.(type) {
 	case *kcmv1.ServiceTemplate:
 		isServiceTemplateKind = true
-		indexKey = kcmv1.ClusterDeploymentServiceTemplatesIndexKey
+		indexKey = kcmv2.ClusterDeploymentServiceTemplatesIndexKey
 	case *kcmv1.ClusterTemplate:
-		indexKey = kcmv1.ClusterDeploymentTemplateIndexKey
+		indexKey = kcmv2.ClusterDeploymentTemplateIndexKey
 	default:
 		panic(fmt.Sprintf("unexpected type %T, expected one of [%T, %T]", obj, new(kcmv1.ServiceTemplate), new(kcmv1.ClusterTemplate)))
 	}
@@ -2954,7 +2954,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 					clusterDeployments := &kcmv2.ClusterDeploymentList{}
 					if err := r.MgmtClient.List(ctx, clusterDeployments,
 						client.InNamespace(chain.Namespace),
-						client.MatchingFields{kcmv1.ClusterDeploymentTemplateIndexKey: template}); err != nil {
+						client.MatchingFields{kcmv2.ClusterDeploymentTemplateIndexKey: template}); err != nil {
 						return nil, fmt.Errorf("failed to list ClusterDeployments by template %s: %w", template, err)
 					}
 					for _, cluster := range clusterDeployments.Items {
@@ -2973,25 +2973,25 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		).
 		Watches(
 			&kcmv1.Credential{},
-			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv1.ClusterDeploymentCredentialIndexKey)),
+			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv2.ClusterDeploymentCredentialIndexKey)),
 		).
 		Watches(
 			&kcmv1.ClusterAuthentication{},
-			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv1.ClusterDeploymentAuthenticationIndexKey)),
+			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv2.ClusterDeploymentAuthenticationIndexKey)),
 
 			// NOTE: on deletion of a ClusterAuthentication we should not delete auth-related helm values
 			builder.WithPredicates(ignoreDeletePredicate()),
 		).
 		Watches(
 			&kcmv1.ClusterAuditPolicy{},
-			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv1.ClusterDeploymentAuditPolicyIndexKey)),
+			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv2.ClusterDeploymentAuditPolicyIndexKey)),
 
 			// NOTE: on deletion of a ClusterAuditPolicy we should not delete policy-related helm values
 			builder.WithPredicates(ignoreDeletePredicate()),
 		).
 		Watches(
 			&kcmv1.RBACPolicy{},
-			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv1.ClusterDeploymentRBACPolicyIndexKey)),
+			kubeutil.EnqueueRequestsFromMapFunc(mapObjectsToClusterDeployments(kcmv2.ClusterDeploymentRBACPolicyIndexKey)),
 
 			// NOTE: deletion must still enqueue, so that the granted RBAC objects get revoked
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
@@ -3007,7 +3007,7 @@ func (r *ClusterDeploymentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				for _, cred := range creds.Items {
 					clds := new(kcmv2.ClusterDeploymentList)
 					if err := r.MgmtClient.List(ctx, clds,
-						client.MatchingFields{kcmv1.ClusterDeploymentCredentialIndexKey: cred.Name},
+						client.MatchingFields{kcmv2.ClusterDeploymentCredentialIndexKey: cred.Name},
 						client.InNamespace(cred.Namespace)); err != nil {
 						return nil, fmt.Errorf("failed to list ClusterDeployments for Credential %s/%s: %w", cred.Namespace, cred.Name, err)
 					}

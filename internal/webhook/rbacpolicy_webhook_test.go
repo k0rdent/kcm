@@ -189,7 +189,7 @@ func TestRBACPolicyValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentRBACPolicyIndexKey, kcmv2.ExtractRBACPolicyNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentRBACPolicyIndexKey, kcmv2.ExtractRBACPolicyNameFromClusterDeployment).
 				Build()
 			validator := &RBACPolicyValidator{Client: c}
 			_, err := validator.ValidateDelete(ctx, tt.policy)

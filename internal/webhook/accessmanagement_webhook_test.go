@@ -80,7 +80,7 @@ func TestAccessManagementValidateCreate(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: kubeutil.DefaultSystemNamespace}
 			warn, err := validator.ValidateCreate(ctx, tt.am)
@@ -251,7 +251,7 @@ func TestAccessManagementValidateDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: kubeutil.DefaultSystemNamespace}
 			warn, err := validator.ValidateDelete(ctx, tt.am)
@@ -498,7 +498,7 @@ func TestAccessManagementValidateClusterTemplateRemovals(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(append(slices.Clone(distributed), tt.existing...)...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &AccessManagementValidator{Client: c, SystemNamespace: systemNamespace}
 

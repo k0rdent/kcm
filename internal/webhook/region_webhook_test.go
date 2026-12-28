@@ -644,7 +644,7 @@ func TestRegionValidateUpdate(t *testing.T) {
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
 				WithIndex(&kcmv1.ClusterTemplate{}, kcmv1.ClusterTemplateProvidersIndexKey, kcmv1.ExtractProvidersFromClusterTemplate).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentTemplateIndexKey, kcmv2.ExtractTemplateNameFromClusterDeployment).
 				Build()
 			validator := &RegionValidator{Client: c, SystemNamespace: systemNamespace}
 
@@ -714,7 +714,7 @@ func TestRegionValidateDelete(t *testing.T) {
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
 				WithIndex(&kcmv1.Credential{}, kcmv1.CredentialRegionIndexKey, kcmv1.ExtractCredentialRegion).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentCredentialIndexKey, kcmv2.ExtractCredentialNameFromClusterDeployment).
 				Build()
 
 			validator := &RegionValidator{Client: c, SystemNamespace: systemNamespace}

@@ -349,7 +349,7 @@ func TestClusterAuthenticationDelete(t *testing.T) {
 			c := fake.NewClientBuilder().
 				WithScheme(scheme.Scheme).
 				WithRuntimeObjects(tt.existingObjects...).
-				WithIndex(&kcmv2.ClusterDeployment{}, kcmv1.ClusterDeploymentAuthenticationIndexKey, kcmv2.ExtractClusterAuthenticationNameFromClusterDeployment).
+				WithIndex(&kcmv2.ClusterDeployment{}, kcmv2.ClusterDeploymentAuthenticationIndexKey, kcmv2.ExtractClusterAuthenticationNameFromClusterDeployment).
 				Build()
 			validator := &ClusterAuthenticationValidator{Client: c}
 			_, err := validator.ValidateDelete(ctx, tt.clAuth)

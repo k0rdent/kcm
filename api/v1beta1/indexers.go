@@ -150,29 +150,6 @@ func targetNamespacesSelectAllNamespaces(targetNamespaces TargetNamespaces) bool
 	return len(targetNamespaces.List) == 0 && !targetNamespacesHasNonEmptySelector(targetNamespaces)
 }
 
-// cluster deployment -- the indexers live in v1beta2, the keys stay here
-
-// ClusterDeploymentTemplateIndexKey indexer field name to extract ClusterTemplate name reference from a ClusterDeployment object.
-const ClusterDeploymentTemplateIndexKey = ".spec.template"
-
-// ClusterDeploymentServiceTemplatesIndexKey indexer field name to extract service templates names from a ClusterDeployment object.
-const ClusterDeploymentServiceTemplatesIndexKey = ".spec.services[].Template"
-
-// ClusterDeploymentServiceTemplateChainIndexKey indexer field name to extract service template chain name from a ClusterDeployment object.
-const ClusterDeploymentServiceTemplateChainIndexKey = ".spec.serviceSpec.services[].templateChain"
-
-// ClusterDeploymentCredentialIndexKey indexer field name to extract Credential name reference from a ClusterDeployment object.
-const ClusterDeploymentCredentialIndexKey = ".spec.credential"
-
-// ClusterDeploymentAuthenticationIndexKey indexer field name to extract ClusterAuthentication name reference from a ClusterDeployment object.
-const ClusterDeploymentAuthenticationIndexKey = ".spec.authentication"
-
-// ClusterDeploymentAuditPolicyIndexKey indexer field name to extract ClusterAuditPolicy name reference from a ClusterDeployment object.
-const ClusterDeploymentAuditPolicyIndexKey = ".spec.auditPolicy"
-
-// ClusterDeploymentRBACPolicyIndexKey indexer field name to extract RBACPolicy name reference from a ClusterDeployment object.
-const ClusterDeploymentRBACPolicyIndexKey = ".spec.rbacPolicy"
-
 // release
 
 // ReleaseVersionIndexKey indexer field name to extract release version from a Release object.
@@ -288,14 +265,6 @@ func ExtractChartRefFromClusterTemplate(o client.Object) []string {
 func HelmChartIndexValue(namespace, name string) string {
 	return namespace + "/" + name
 }
-
-// multicluster service
-
-// MultiClusterServiceTemplatesIndexKey indexer field name to extract service templates names from a MultiClusterService object.
-const MultiClusterServiceTemplatesIndexKey = "serviceTemplates"
-
-// MultiClusterServiceTemplateChainIndexKey indexer field name to extract template chain names from a MultiClusterService object.
-const MultiClusterServiceTemplateChainIndexKey = ".spec.serviceSpec.services[].templateChain"
 
 // ownerref indexers
 
