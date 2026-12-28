@@ -9,6 +9,8 @@ admissionWebhook:
 # Serves the conversion of the APIs with more than one version, on the admission webhook server and with its certificate.
 # Always on with the admission webhook. As with it, the Management controller sets enabled once cert-manager is ready.
 # With enabled unset, as on an upgrade from a release without this value, it is on wherever the cert-manager API exists.
+# A render that does not see the cluster (helm template) finds no such API: set enabled there, or pass --api-versions cert-manager.io/v1.
+# A render that does not see the cluster (helm template) finds no such API: set enabled there, or pass --api-versions cert-manager.io/v1.
 conversionWebhook: {} # @schema type: object
 
 proxy: # @schema description: Proxy settings; type: object
