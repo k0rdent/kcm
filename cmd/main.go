@@ -333,6 +333,14 @@ func main() {
 		}
 	}
 
+	if enableWebhook || enableConversionWebhook {
+		// a rollout must not drop the old pod before this one answers the webhooks
+		if err := mgr.AddReadyzCheck("webhook", mgr.GetWebhookServer().StartedChecker()); err != nil {
+			setupLog.Error(err, "unable to set up webhook ready check")
+			os.Exit(1)
+		}
+	}
+
 	if enableWebhook {
 		if err := setupWebhooks(mgr, systemNamespace, validateClusterUpgradePath); err != nil {
 			setupLog.Error(err, "failed to setup webhooks")
