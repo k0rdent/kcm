@@ -627,39 +627,39 @@ IPAM_INCLUSTER_CRD ?= $(EXTERNAL_CRD_DIR)/$(IPAM_INCLUSTER_NAME)-$(IPAM_INCLUSTE
 
 $(FLUX_HELM_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_HELM_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/helm-controller/$(FLUX_HELM_VERSION)/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml > $(FLUX_HELM_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/helm-controller/$(FLUX_HELM_VERSION)/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml > $(FLUX_HELM_CRD)
 
 $(FLUX_SOURCE_CHART_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_SOURCE_CHART_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_helmcharts.yaml > $(FLUX_SOURCE_CHART_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_helmcharts.yaml > $(FLUX_SOURCE_CHART_CRD)
 
 $(FLUX_SOURCE_GITREPO_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_SOURCE_GITREPO_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml > $(FLUX_SOURCE_GITREPO_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml > $(FLUX_SOURCE_GITREPO_CRD)
 
 $(FLUX_SOURCE_BUCKET_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_SOURCE_BUCKET_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_buckets.yaml > $(FLUX_SOURCE_BUCKET_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_buckets.yaml > $(FLUX_SOURCE_BUCKET_CRD)
 
 $(FLUX_SOURCE_OCIREPO_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_SOURCE_OCIREPO_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_ocirepositories.yaml > $(FLUX_SOURCE_OCIREPO_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_ocirepositories.yaml > $(FLUX_SOURCE_OCIREPO_CRD)
 
 $(FLUX_SOURCE_REPO_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(FLUX_SOURCE_REPO_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml > $(FLUX_SOURCE_REPO_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/fluxcd/source-controller/$(FLUX_SOURCE_VERSION)/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml > $(FLUX_SOURCE_REPO_CRD)
 
 $(VELERO_BACKUP_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(VELERO_BACKUP_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/velero-io/velero/$(VELERO_VERSION)/config/crd/v1/bases/velero.io_backups.yaml > $(VELERO_BACKUP_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/velero-io/velero/$(VELERO_VERSION)/config/crd/v1/bases/velero.io_backups.yaml > $(VELERO_BACKUP_CRD)
 
 $(SVELTOS_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(SVELTOS_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/projectsveltos/sveltos/$(SVELTOS_VERSION)/manifest/crds/sveltos_crds.yaml > $(SVELTOS_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/projectsveltos/sveltos/$(SVELTOS_VERSION)/manifest/crds/sveltos_crds.yaml > $(SVELTOS_CRD)
 
 $(IPAM_INCLUSTER_CRD): | $(EXTERNAL_CRD_DIR)
 	rm -f $(EXTERNAL_CRD_DIR)/$(IPAM_INCLUSTER_NAME)*
-	curl -s --fail https://raw.githubusercontent.com/kubernetes-sigs/cluster-api-ipam-provider-in-cluster/$(IPAM_INCLUSTER_VERSION)/config/crd/bases/ipam.cluster.x-k8s.io_inclusterippools.yaml > $(IPAM_INCLUSTER_CRD)
+	curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/kubernetes-sigs/cluster-api-ipam-provider-in-cluster/$(IPAM_INCLUSTER_VERSION)/config/crd/bases/ipam.cluster.x-k8s.io_inclusterippools.yaml > $(IPAM_INCLUSTER_CRD)
 
 capi-operator-crds: CAPI_OPERATOR_CRD_PREFIX="operator.cluster.x-k8s.io_"
 capi-operator-crds: | $(EXTERNAL_CRD_DIR) yq
@@ -667,7 +667,7 @@ capi-operator-crds: | $(EXTERNAL_CRD_DIR) yq
 	rm -f $(EXTERNAL_CRD_DIR)/$(CAPI_OPERATOR_CRD_PREFIX)*
 	@$(foreach name, \
 		addonproviders bootstrapproviders controlplaneproviders coreproviders infrastructureproviders ipamproviders runtimeextensionproviders, \
-		curl -s --fail https://raw.githubusercontent.com/kubernetes-sigs/cluster-api-operator/$(CAPI_OPERATOR_VERSION)/config/crd/bases/$(CAPI_OPERATOR_CRD_PREFIX)${name}.yaml \
+		curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/kubernetes-sigs/cluster-api-operator/$(CAPI_OPERATOR_VERSION)/config/crd/bases/$(CAPI_OPERATOR_CRD_PREFIX)${name}.yaml \
 		> $(EXTERNAL_CRD_DIR)/$(CAPI_OPERATOR_CRD_PREFIX)${name}-$(CAPI_OPERATOR_VERSION).yaml;)
 
 cluster-api-crds: CLUSTER_API_VERSION=$(shell go mod edit -json | jq -r '.Require[] | select(.Path == "sigs.k8s.io/cluster-api") | .Version')
@@ -675,7 +675,7 @@ cluster-api-crds: CLUSTER_API_CRDS=cluster.x-k8s.io_clusters cluster.x-k8s.io_ma
 cluster-api-crds: | $(EXTERNAL_CRD_DIR)
 	rm -f $(foreach name,$(CLUSTER_API_CRDS),$(EXTERNAL_CRD_DIR)/$(name)-*.yaml)
 	@$(foreach name, $(CLUSTER_API_CRDS), \
-		curl -s --fail https://raw.githubusercontent.com/kubernetes-sigs/cluster-api/$(CLUSTER_API_VERSION)/core/config/crd/bases/${name}.yaml \
+		curl -sS --fail --retry 5 --retry-all-errors https://raw.githubusercontent.com/kubernetes-sigs/cluster-api/$(CLUSTER_API_VERSION)/core/config/crd/bases/${name}.yaml \
 		> $(EXTERNAL_CRD_DIR)/${name}-$(CLUSTER_API_VERSION).yaml;)
 
 .PHONY: external-crd
@@ -778,10 +778,12 @@ $(ACTIONLINT): | $(LOCALBIN)
 
 .PHONY: helm
 helm: $(HELM) ## Download Helm locally if necessary.
-$(HELM): HELM_INSTALL_SCRIPT="https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3"
 $(HELM): | $(LOCALBIN)
 	rm -f $(LOCALBIN)/helm-*
-	curl -s --fail $(HELM_INSTALL_SCRIPT) | USE_SUDO=false HELM_INSTALL_DIR=$(LOCALBIN) DESIRED_VERSION=$(HELM_VERSION) BINARY_NAME=helm-$(HELM_VERSION) PATH="$(LOCALBIN):$(PATH)" $(SHELL)
+	curl -sSL --fail --retry 5 --retry-all-errors https://get.helm.sh/helm-$(HELM_VERSION)-$(HOSTOS)-$(HOSTARCH).tar.gz \
+		| tar -xzO $(HOSTOS)-$(HOSTARCH)/helm > $(HELM).tmp
+	chmod +x $(HELM).tmp
+	mv -f $(HELM).tmp $(HELM)
 
 .PHONY: kind
 kind: $(KIND) ## Download kind locally if necessary.
