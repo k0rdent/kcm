@@ -778,11 +778,14 @@ $(ACTIONLINT): | $(LOCALBIN)
 
 .PHONY: helm
 helm: $(HELM) ## Download Helm locally if necessary.
+$(HELM): HELM_URL=https://get.helm.sh/helm-$(HELM_VERSION)-$(HOSTOS)-$(HOSTARCH).tar.gz
 $(HELM): | $(LOCALBIN)
 	rm -f $(LOCALBIN)/helm-*
-	curl -sSL --fail --retry 5 --retry-all-errors -o $(HELM).tar.gz https://get.helm.sh/helm-$(HELM_VERSION)-$(HOSTOS)-$(HOSTARCH).tar.gz
+	curl -sSL --fail --retry 5 --retry-all-errors -o $(HELM).tar.gz $(HELM_URL)
+	curl -sSL --fail --retry 5 --retry-all-errors -o $(HELM).tar.gz.sha256 $(HELM_URL).sha256
+	echo "$$(cat $(HELM).tar.gz.sha256)  $(HELM).tar.gz" | shasum -a 256 -c -
 	tar -xzOf $(HELM).tar.gz $(HOSTOS)-$(HOSTARCH)/helm > $(HELM).tmp
-	rm -f $(HELM).tar.gz
+	rm -f $(HELM).tar.gz $(HELM).tar.gz.sha256
 	chmod +x $(HELM).tmp
 	mv -f $(HELM).tmp $(HELM)
 
