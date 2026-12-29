@@ -2005,11 +2005,12 @@ func (*ClusterDeploymentReconciler) setServicesCondition(cd *kcmv1.ClusterDeploy
 			// can't be counted as deployed - deletion process is already started -, and
 			// in the same time we can't count such services in total service count since
 			// these services are not in the list of desired services.
-			// Thus if service in "Deleting" state it will be skipped.
+			// Thus if service in "Deleting" state it will be skipped, and so will
+			// a service in "Orphaning" state, which is no longer managed either.
 			// We might consider changing condition message from "X/Y" to "X/Y/Z" where
 			// X - ready services, Y - services being deleted and Z - total number of
 			// services being processed: desired services and services being deleted.
-			if svc.State == kcmv1.ServiceStateDeleting {
+			if svc.State == kcmv1.ServiceStateDeleting || svc.State == kcmv1.ServiceStateOrphaning {
 				continue
 			}
 

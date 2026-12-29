@@ -40,6 +40,10 @@ const (
 	ServiceStateDeleting = "Deleting"
 	// ServiceStateDeleted is the state when the Service has been deleted
 	ServiceStateDeleted = "Deleted"
+	// ServiceStateOrphaning is the state of a Service of a ServiceSet being deleted with the
+	// [ServiceSetOrphanServicesOnDeleteAnnotation]: the ServiceSet stops managing the Service,
+	// which is left deployed on the cluster.
+	ServiceStateOrphaning = "Orphaning"
 
 	// ServiceTypeHelm is the type for Helm Service
 	ServiceTypeHelm ServiceType = "Helm"
@@ -115,12 +119,26 @@ const (
 
 	// ServiceSetIsBeingDeletedEvent indicates the event for services set being deleted.
 	ServiceSetIsBeingDeletedEvent = "ServiceSetIsBeingDeleted"
+	// ServiceSetOrphaningServicesEvent indicates the event for a ServiceSet being deleted while
+	// leaving its services deployed, see [ServiceSetOrphanServicesOnDeleteAnnotation].
+	ServiceSetOrphaningServicesEvent = "ServiceSetOrphaningServices"
 
 	// ServiceSetPausedAnnotation pauses the reconciliation of the services of a single ServiceSet
 	// when present, whatever its value, the same way .spec.reconciliation set to Paused does.
 	// Unlike the field, which is set from the owning ClusterDeployment or MultiClusterService,
 	// the annotation is never overwritten by KCM, but it is lost if the ServiceSet is recreated.
 	ServiceSetPausedAnnotation = "k0rdent.mirantis.com/service-set-paused"
+
+	// ServiceSetOrphanServicesOnDeleteAnnotation, when set to "true" on a ServiceSet, makes the
+	// deletion of the ServiceSet leave the services it deployed running on the cluster, instead
+	// of removing them. Such orphaned services are adopted by any ServiceSet that later deploys
+	// the same services to the same cluster. Any other value, or no annotation, removes the
+	// services along with the ServiceSet.
+	//
+	// It is taken into account only if it is set before the deletion of the ServiceSet starts
+	// removing the services; setting it later saves only what has not been removed yet. It works
+	// whether the reconciliation of the services of the ServiceSet is paused or not.
+	ServiceSetOrphanServicesOnDeleteAnnotation = "k0rdent.mirantis.com/orphan-services-on-delete"
 )
 
 type ServiceSetOperation string
@@ -321,7 +339,7 @@ type ServiceState struct {
 
 	// template is the name of the ServiceTemplate used to deploy the Service
 	Template string `json:"template,omitempty"`
-	// +kubebuilder:validation:Enum=Deployed;Provisioning;Failed;Pending;Deleting;Deleted
+	// +kubebuilder:validation:Enum=Deployed;Provisioning;Failed;Pending;Deleting;Deleted;Orphaning
 	// +required
 
 	// state is the state of the Service
