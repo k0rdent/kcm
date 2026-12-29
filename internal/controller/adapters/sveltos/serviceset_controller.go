@@ -603,21 +603,34 @@ func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient cl
 	l := ctrl.LoggerFrom(ctx)
 	l.Info("Reconciling ServiceSet deletion")
 
-	// we'll update the ServiceSet status to reflect the deletion of the services
+	// With the orphan annotation the services are left deployed on the cluster
+	// rather than removed, see leaveServicesOnDelete.
+	orphan := serviceset.OrphansServicesOnDelete(serviceSet)
+	targetState := kcmv1.ServiceStateDeleting
+	if orphan {
+		targetState = kcmv1.ServiceStateOrphaning
+	}
+
+	// we'll update the ServiceSet status to reflect the deletion, or the orphaning, of the services
 	if slices.ContainsFunc(serviceSet.Status.Services, func(state kcmv1.ServiceState) bool {
-		return state.State != kcmv1.ServiceStateDeleting
+		return state.State != targetState
 	}) {
 		serviceStates := make([]kcmv1.ServiceState, 0, len(serviceSet.Status.Services))
 		for _, state := range serviceSet.Status.Services {
-			if state.State == kcmv1.ServiceStateDeleting {
+			if state.State == targetState {
+				serviceStates = append(serviceStates, state)
 				continue
 			}
 			newState := state.DeepCopy()
-			newState.State = kcmv1.ServiceStateDeleting
+			newState.State = targetState
 			newState.LastStateTransitionTime = new(metav1.NewTime(r.timeFunc()))
 			serviceStates = append(serviceStates, *newState)
 		}
 		serviceSet.Status.Services = serviceStates
+		if orphan {
+			record.Eventf(serviceSet, nil, kcmv1.ServiceSetOrphaningServicesEvent, kcmv1.ServiceSetReconcileEventAction,
+				"ServiceSet %s is being deleted, leaving its services deployed on the cluster", serviceSet.Name)
+		}
 		return ctrl.Result{}, r.Status().Update(ctx, serviceSet)
 	}
 
@@ -638,6 +651,20 @@ func (r *ServiceSetReconciler) reconcileDelete(ctx context.Context, rgnClient cl
 	// if error is nil, it means that the Profile was found and we need
 	// to initiate the deletion of the Profile or wait for it to be deleted.
 	if err == nil {
+		if orphan {
+			// Also once the Profile is terminating, for an annotation set too late:
+			// what sveltos has not removed yet is still left in place. A paused
+			// ClusterSummary gets it before releaseTerminatingProfile resumes it.
+			settled, err := leaveServicesOnDelete(ctx, rgnClient, profile)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			if !settled && profile.GetDeletionTimestamp().IsZero() {
+				l.Info("Waiting for the Profile and its ClusterSummaries to leave the services in place before deleting the Profile", "profile", profile.GetName())
+				return ctrl.Result{RequeueAfter: r.requeueInterval}, nil
+			}
+		}
+
 		if profile.GetDeletionTimestamp().IsZero() {
 			l.Info("Deleting Profile", "profile", profile.GetName())
 			if err = rgnClient.Delete(ctx, profile); err != nil {

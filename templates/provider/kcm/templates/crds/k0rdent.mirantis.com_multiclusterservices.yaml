@@ -1135,6 +1135,7 @@ spec:
                           - Pending
                           - Deleting
                           - Deleted
+                          - Orphaning
                         type: string
                       template:
                         description: template is the name of the ServiceTemplate used to deploy the Service
