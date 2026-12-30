@@ -783,7 +783,8 @@ $(HELM): | $(LOCALBIN)
 	rm -f $(LOCALBIN)/helm-*
 	curl -sSL --fail --retry 5 --retry-all-errors -o $(HELM).tar.gz $(HELM_URL)
 	curl -sSL --fail --retry 5 --retry-all-errors -o $(HELM).tar.gz.sha256 $(HELM_URL).sha256
-	echo "$$(cat $(HELM).tar.gz.sha256)  $(HELM).tar.gz" | shasum -a 256 -c -
+	echo "$$(cat $(HELM).tar.gz.sha256)  $(HELM).tar.gz" | \
+		if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c -; else sha256sum -c -; fi
 	tar -xzOf $(HELM).tar.gz $(HOSTOS)-$(HOSTARCH)/helm > $(HELM).tmp
 	rm -f $(HELM).tar.gz $(HELM).tar.gz.sha256
 	chmod +x $(HELM).tmp
