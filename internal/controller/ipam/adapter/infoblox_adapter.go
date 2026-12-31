@@ -72,7 +72,7 @@ func (InfobloxAdapter) BindAddress(ctx context.Context, config IPAMConfig, c cli
 	}
 
 	for _, condition := range pool.Status.Conditions {
-		if condition.Status != metav1.StatusSuccess {
+		if condition.Status != metav1.ConditionTrue {
 			return kcmv1.ClusterIPAMProviderData{Name: ClusterDeploymentConfigKeyName, Data: &apiextv1.JSON{Raw: poolData}, Ready: false}, nil
 		}
 	}
