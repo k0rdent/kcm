@@ -249,11 +249,12 @@ func (r *Reconciler) updateAfterRestoration(ctx context.Context, s *scope) (ctrl
 		// there might be no Region objects yet thus we can't retrieve the regional client
 		// but because we utilize a single BSL across clusters (HACK), all velero Backup objects
 		// should also exist on the mgmt cluster
+		regionBackups := veleroBackups
 		if loadedCl.loaded {
 			// list in the according cluster only if region client exist,
 			// otherwise reuse the ones fetched from the mgmt cluster
-			veleroBackups = new(velerov1.BackupList)
-			if err := loadedCl.cl.List(ctx, veleroBackups, client.InNamespace(r.systemNamespace)); err != nil {
+			regionBackups = new(velerov1.BackupList)
+			if err := loadedCl.cl.List(ctx, regionBackups, client.InNamespace(r.systemNamespace)); err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to list velero Backups in region %s: %w", region, err)
 			}
 		}
@@ -264,7 +265,7 @@ func (r *Reconciler) updateAfterRestoration(ctx context.Context, s *scope) (ctrl
 
 		var srcBackup *velerov1.Backup
 		if mgmtBackup.IsSchedule() {
-			lastRegionalBackup, ok := getMostRecentlyProducedBackup(mgmtBackup.Name, veleroBackups.Items, region)
+			lastRegionalBackup, ok := getMostRecentlyProducedBackup(mgmtBackup.Name, regionBackups.Items, region)
 			if ok {
 				ldebug.Info("Found last regional backup", "last_backup_name", lastRegionalBackup.Name, "region", region)
 				srcBackup = lastRegionalBackup
@@ -273,7 +274,7 @@ func (r *Reconciler) updateAfterRestoration(ctx context.Context, s *scope) (ctrl
 			}
 		} else {
 			backupName := mgmtBackup.Name + "-" + region
-			for _, v := range veleroBackups.Items {
+			for _, v := range regionBackups.Items {
 				if backupName != v.Name {
 					continue
 				}

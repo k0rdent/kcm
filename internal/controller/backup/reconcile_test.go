@@ -15,13 +15,17 @@
 package backup
 
 import (
+	"context"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	velerov1 "github.com/velero-io/velero/pkg/apis/velero/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	kcmv1 "github.com/K0rdent/kcm/api/v1beta1"
 )
@@ -314,6 +318,145 @@ func Test_backupStatusEqual(t *testing.T) {
 			got := backupStatusEqual(tt.a, tt.b)
 			if got != tt.want {
 				t.Errorf("backupStatusEqual() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_updateAfterRestoration_PreservesMgmtBackupsAcrossRegions(t *testing.T) {
+	const (
+		systemNamespace = "kcm-system"
+		backupName      = "test-backup"
+		loadedRegion    = "region-loaded"
+		unloadedRegion  = "region-unloaded"
+	)
+
+	scheme := runtime.NewScheme()
+	if err := kcmv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("failed to add kcmv1 to scheme: %v", err)
+	}
+	if err := velerov1.AddToScheme(scheme); err != nil {
+		t.Fatalf("failed to add velerov1 to scheme: %v", err)
+	}
+
+	ts := time.Now().UTC().Add(-1 * time.Hour).Format(tsFormat)
+	startTime := metav1.NewTime(time.Now().UTC().Add(-1 * time.Hour))
+
+	tests := []struct {
+		name                string
+		schedule            string
+		mgmtBackupObjName   string
+		loadedBackupObjName string
+		unloadedBackupName  string
+		backupLabels        map[string]string
+	}{
+		{
+			name:                "single backup",
+			schedule:            "",
+			mgmtBackupObjName:   backupName,
+			loadedBackupObjName: backupName + "-" + loadedRegion,
+			unloadedBackupName:  backupName + "-" + unloadedRegion,
+		},
+		{
+			name:                "scheduled backup",
+			schedule:            "0 * * * *",
+			mgmtBackupObjName:   backupName + "-" + ts,
+			loadedBackupObjName: backupName + "-" + loadedRegion + "-" + ts,
+			unloadedBackupName:  backupName + "-" + unloadedRegion + "-" + ts,
+			backupLabels: map[string]string{
+				scheduleMgmtNameLabel: backupName,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Run multiple iterations so Go's randomized map iteration over
+			// s.regionClients reliably visits the loaded region before the unloaded one.
+			for iter := range 32 {
+				mgmtBackup := &kcmv1.ManagementBackup{
+					Name: backupName,
+					Labels: map[string]string{
+						velerov1.BackupNameLabel:  "velero-backup",
+						velerov1.RestoreNameLabel: "velero-restore",
+					},
+					Spec: kcmv1.ManagementBackupSpec{
+						Schedule: tc.schedule,
+					},
+				}
+
+				mgmtVeleroBackup := &velerov1.Backup{
+					Name:      tc.mgmtBackupObjName,
+					Namespace: systemNamespace,
+					Labels:    tc.backupLabels,
+					Status: velerov1.BackupStatus{
+						Phase:          velerov1.BackupPhaseCompleted,
+						StartTimestamp: &startTime,
+					},
+				}
+				unloadedVeleroBackup := &velerov1.Backup{
+					Name:      tc.unloadedBackupName,
+					Namespace: systemNamespace,
+					Labels:    tc.backupLabels,
+					Status: velerov1.BackupStatus{
+						Phase:          velerov1.BackupPhaseCompleted,
+						StartTimestamp: &startTime,
+					},
+				}
+				loadedVeleroBackup := &velerov1.Backup{
+					Name:      tc.loadedBackupObjName,
+					Namespace: systemNamespace,
+					Labels:    tc.backupLabels,
+					Status: velerov1.BackupStatus{
+						Phase:          velerov1.BackupPhaseCompleted,
+						StartTimestamp: &startTime,
+					},
+				}
+
+				mgmtCl := fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithStatusSubresource(mgmtBackup).
+					WithObjects(mgmtBackup, mgmtVeleroBackup, unloadedVeleroBackup).
+					Build()
+				regionCl := fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(loadedVeleroBackup).
+					Build()
+
+				r := &Reconciler{
+					mgmtCl:          mgmtCl,
+					systemNamespace: systemNamespace,
+				}
+				s := &scope{
+					mgmtBackup: mgmtBackup,
+					regionClients: map[string]loadedClient{
+						loadedRegion:   {cl: regionCl, loaded: true},
+						unloadedRegion: {cl: nil, loaded: false},
+					},
+				}
+
+				if _, err := r.updateAfterRestoration(context.Background(), s); err != nil {
+					t.Fatalf("iter %d: updateAfterRestoration() unexpected error: %v", iter, err)
+				}
+
+				if mgmtBackup.Status.LastBackupName != tc.mgmtBackupObjName {
+					t.Fatalf("iter %d: LastBackupName = %q, want %q", iter, mgmtBackup.Status.LastBackupName, tc.mgmtBackupObjName)
+				}
+
+				for region, wantName := range map[string]string{
+					loadedRegion:   tc.loadedBackupObjName,
+					unloadedRegion: tc.unloadedBackupName,
+				} {
+					idx := slices.IndexFunc(mgmtBackup.Status.RegionsLastBackups, func(rb kcmv1.ManagementBackupSingleStatus) bool {
+						return rb.Region == region
+					})
+					if idx == -1 {
+						t.Fatalf("iter %d: missing region %q in RegionsLastBackups: %+v", iter, region, mgmtBackup.Status.RegionsLastBackups)
+					}
+					if got := mgmtBackup.Status.RegionsLastBackups[idx].LastBackupName; got != wantName {
+						t.Fatalf("iter %d: region %q LastBackupName = %q, want %q", iter, region, got, wantName)
+					}
+				}
 			}
 		})
 	}
